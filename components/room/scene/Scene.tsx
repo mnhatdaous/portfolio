@@ -20,7 +20,8 @@ import { Calendar } from "./Calendar";
 import { DustMotes, Mug, PendantLamp, ReadingCorner } from "./Props";
 import { DeskLamp } from "./DeskLamp";
 import { Headphones } from "./Headphones";
-import { Guitar, Paintings } from "./Art";
+import { Paintings } from "./Art";
+import { RecordPlayer } from "./RecordPlayer";
 import Room, { GLASS_Z, ROOF, ROOF_Z, ROOM } from "./Room";
 
 /** the room is "ready" once it has drawn a few frames (the canvas fades in, the gate offers ENTER) */
@@ -129,7 +130,7 @@ export default function Scene() {
       <CorkBoard />
       <Calendar />
       <Paintings />
-      <Guitar />
+      <RecordPlayer />
       <Bookshelf />
       <ReadingCorner />
       <DustMotes />

@@ -4,14 +4,13 @@ import { useMemo, useRef } from "react";
 import * as THREE from "three";
 import { ParametricGeometry } from "three/addons/geometries/ParametricGeometry.js";
 import { clickable } from "../lib/interact";
-import { music, toggleMusic } from "../lib/music";
 import { canvasTexture, rng } from "../lib/textures";
 import { DESK_Y } from "./Desk";
 
 // Over-ear headphones in silver, hung on a stand beside the monitor: a black steel strap rising from a faceted block of
 // oak and bent forward at the top. Two rounded aluminium cups with knit cushions hang from telescoping steel arms; a
-// steel band arches over a knit canopy, and the canopy rests on the stand. A click plays the music or pauses it, and
-// sets them swinging a little.
+// steel band arches over a knit canopy, and the canopy rests on the stand. A click sets them swinging a little (the
+// music is the record player's).
 
 const STAND = new THREE.Vector3(-0.54, DESK_Y, -2.17);
 /** turned toward the window on the left, so from the middle of the room, and from the computer, you see the right
@@ -192,11 +191,11 @@ export function Headphones() {
     o.rotation.x = 0.1 * Math.exp(-t * 2.6) * Math.sin(t * 8.5);
     if (t > 3) { o.rotation.x = 0; since.current = -1; }
   });
-  const label = () => (music.playing() ? "HEADPHONES · PAUSE THE MUSIC" : "HEADPHONES · PLAY THE MUSIC");
-  const act = () => { toggleMusic(); since.current = 0; };
+  // the music is the record player's to start and stop; a click here only sets them swinging
+  const act = () => { since.current = 0; };
 
   return (
-    <group position={STAND} rotation-y={TURN} {...clickable(label, act)}>
+    <group position={STAND} rotation-y={TURN} {...clickable("HEADPHONES", act)}>
       <mesh geometry={g.block} castShadow receiveShadow material={m.oak} />
       <mesh geometry={g.strap} castShadow receiveShadow material={m.strap} />
 

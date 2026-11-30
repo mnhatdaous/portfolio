@@ -4,8 +4,8 @@ A study on a hill above a lake, on Sài Gòn time. The glass over the desk runs 
 into a sloped glass roof between slim black steel rafters, and the side windows climb with it, so from the middle the
 view fills half the circle and the sky shows overhead: maples turning, firs, a town on the shore, the lake and snowy
 mountains. A black cat sleeps on the desk under an architect's lamp; pet it. Beside it a pair of silver headphones hangs
-on an oak stand, and a click on them plays the music. The Mona Lisa, The Starry Night and The Great Wave hang above a
-big corduroy beanbag, and a guitar on its stand strums when you click it.
+on an oak stand. The Mona Lisa, The Starry Night and The Great Wave hang above a big corduroy beanbag, and beside them
+a record player on a black steel stand, its records below, plays the music or stops it when you click it.
 
 The day is the real one in Sài Gòn: the sun comes up on the right, crosses in front of the windows and sets on the
 left; at sunset the lamps come on (the pendant, the desk lamp and the reading lamp, each also a click to switch), and at
@@ -21,8 +21,8 @@ screen readers and slow GPUs.
 Built with Next.js 16 (static export), React Three Fiber and three.js. Everything is drawn in code: there are no 3D
 models, and the only images are the three paintings, small prints of public-domain scans from Wikimedia Commons in
 `public/art/`. The one recording is the music, an hour-long chill mix in `public/audio/` that loops (AAC, about
-46 MB, levelled to about -19 LUFS and only loaded once it plays); the wind, the birds, the lake and the cat, and the guitar's
-strings, are made with Web Audio.
+46 MB, levelled to about -19 LUFS and only loaded once it plays); the wind, the birds, the lake and the cat, and the needle
+setting down on the record, are made with Web Audio.
 
 Live at **https://mnhatdaous.github.io/portfolio/**
 
@@ -104,10 +104,10 @@ which reads as far away.
 | `components/room/store.ts` | page state, selection, lamps |
 | `components/room/hud/Hud.tsx` | menu, cards, hover labels, the welcome gate |
 | `components/room/hud/Music.tsx` | the music's button in the bottom bar, and its `<audio>` element |
-| `components/room/scene/` | the room and its glass roof, the desk and its things, the cat, the board, the bookshelf, the wall calendar (a picture of the lake for every month), the paintings and the guitar, the view outside |
+| `components/room/scene/` | the room and its glass roof, the desk and its things, the cat, the board, the bookshelf, the wall calendar (a picture of the lake for every month), the paintings and the record player, the view outside |
 | `components/room/lib/sky.ts` | the room's clock and season, the sun and the moon, and the colours of the hour |
-| `components/room/lib/audio.ts` | wind in the trees, birds, the lake, the cat's purr and meow, the guitar's strum, all made with Web Audio |
-| `components/room/lib/music.ts` | the music: starts on ENTER with sound on, fades with the sound switch, paused by its button or the headphones on the desk |
+| `components/room/lib/audio.ts` | wind in the trees, birds, the lake, the cat's purr and meow, the needle on the record, all made with Web Audio |
+| `components/room/lib/music.ts` | the music: starts on ENTER with sound on, fades with the sound switch, paused by its button or the record player |
 
 ## Keys and URLs
 

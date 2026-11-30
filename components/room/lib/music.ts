@@ -1,6 +1,6 @@
 // The room's music: an hour-long chill mix served with the site, looping. It comes on with the room's other sounds when
-// the visitor clicks ENTER with sound on; the button in the bottom bar and the headphones on the desk pause and resume
-// it, and the room's sound switch silences it along with everything else. Browsers only let a page start sound from a
+// the visitor clicks ENTER with sound on; the button in the bottom bar and the record player pause and resume it, and
+// the room's sound switch silences it along with everything else. Browsers only let a page start sound from a
 // click, so every call that can start it comes straight from one.
 
 import { useRoom } from "../store";
@@ -32,6 +32,8 @@ class Music {
     return () => void this.listeners.delete(fn);
   };
   playing = () => !!this.el && !this.el.paused;
+  /** wanted and allowed: it is playing, or about to; false the moment it's paused, though the fade takes half a second */
+  spinning = () => this.wanted && this.on;
   private emit = () => this.listeners.forEach((fn) => fn());
 
   /** the room's sound switch, and ENTER with the choice made at the gate */
@@ -80,10 +82,10 @@ class Music {
 
 export const music = new Music();
 
-/** play or pause, from the bottom bar's button or the headphones on the desk; asking for music is asking for sound, so
- * it turns the room's sound on too */
+/** play or pause, from the bottom bar's button or the record player; asking for music is asking for sound, so it turns
+ * the room's sound on too. (While a pause is still fading out, another click plays again.) */
 export function toggleMusic() {
-  if (music.playing()) return music.pause();
+  if (music.playing() && music.spinning()) return music.pause();
   const st = useRoom.getState();
   if (!st.sound) {
     st.setSound(true);
