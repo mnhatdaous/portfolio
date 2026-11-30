@@ -25,7 +25,8 @@ export const STATIONS: Record<Page, StationDef> = {
   online: { dir: [-0.2, 0.36, 1], fit: 1.15, spread: 0.32, card: true },
   work: { dir: [1, 0.06, 0.06], fit: 1.04, spread: 0.3, card: true },
   // close in on the books: Bookshelf registers its frame (not the globe and the plant on top), less the plinth and the
-  // top board, and the rows run right up to the bars. Seen a little from the front, as you'd walk up to it.
+  // top board, and the rows run right up to the bars. Seen a little from the front, as you'd walk up to it. On a short
+  // screen, such as a phone's above the card, it frames the row with the chosen book instead, side to side.
   stack: { dir: [-1, 0.07, -0.2], fit: 0.88, fitNarrow: 1, trim: [0.055, 0.08], spread: 0.3, card: true },
   // the month on the back wall, close enough to read
   calendar: { dir: [0, 0.04, -1], fit: 1.7, spread: 0.3, card: false },
@@ -34,11 +35,21 @@ export const STATIONS: Record<Page, StationDef> = {
 };
 
 const objects = new Map<Page, THREE.Object3D>();
+const parts = new Map<Page, () => THREE.Box3 | null>();
 
-/** stations register their object from a ref; the camera measures it on demand */
-export function registerStation(page: Page, obj: THREE.Object3D | null) {
+/** stations register their object from a ref; the camera measures it on demand. A tall one may also say which part of
+ * it to frame when the screen is too short to show all of it at a size you can read (see closeUp in CameraRig): the
+ * bookshelf gives the row with the chosen book. */
+export function registerStation(page: Page, obj: THREE.Object3D | null, part?: () => THREE.Box3 | null) {
   if (obj) objects.set(page, obj);
   else objects.delete(page);
+  if (obj && part) parts.set(page, part);
+  else parts.delete(page);
+}
+
+/** the part of a station to frame on a short screen, if it has one */
+export function partBox(page: Page): THREE.Box3 | null {
+  return parts.get(page)?.() ?? null;
 }
 
 export function stationBox(page: Page): THREE.Box3 | null {

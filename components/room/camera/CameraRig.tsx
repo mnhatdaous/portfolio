@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { cardWidth, layout, narrow, pageFromHash, reduceMotion, useRoom, type Page } from "../store";
-import { STATIONS, stationBox } from "./stations";
+import { partBox, STATIONS, stationBox } from "./stations";
 
 // Two cameras. `rig` is moved by the orbit controls and by flights; R3F's default camera (`view`) is what renders:
 // the rig's pose, kept inside the room, nudged sideways so the object sits beside the card, plus a slow handheld drift.
@@ -73,12 +73,29 @@ function windowFrame(): Frame {
   return { tgt: GLASS.clone(), pos: GLASS.clone().add(V(0, 0.16, 0.95)) };
 }
 
+/** the part of the screen a station's object gets, in pixels: all but the bars, and less the card where one opens */
+function freeArea(page: Page, W: number, H: number) {
+  let w = W, h = H - 120; // the top bar and the bottom pills
+  if (STATIONS[page].card) {
+    if (narrow()) h = Math.max(H * 0.3, H - layout.sheetH - 170);
+    else w = Math.max(W * 0.4, W - cardWidth() - 60);
+  }
+  return { w, h };
+}
+
+/** under this many pixels of free height a tall station, whole, comes out too small to read (the bookshelf on a phone,
+ * above the card, or a phone held sideways), so the camera frames the part of it that matters (partBox) */
+const SHORT = 420;
+export const closeUp = (page: Page, W: number, H: number) => freeArea(page, W, H).h < SHORT && !!partBox(page);
+
 /** where to stand for a page: back away along the station's direction until its box fits the free part of the screen */
 export function frameFor(page: Page, W: number, H: number, fov: number): Frame {
   if (page === "home") return homeFrame();
   if (page === "window") return windowFrame();
   const def = STATIONS[page];
-  const box = stationBox(page);
+  const { w: usableW, h: usableH } = freeArea(page, W, H);
+  const part = usableH < SHORT ? partBox(page) : null;
+  const box = part ?? stationBox(page);
   if (!box) return homeFrame();
   const c = box.getCenter(V()), s = box.getSize(V());
   const back = V(...def.dir).normalize();
@@ -87,12 +104,8 @@ export function frameFor(page: Page, W: number, H: number, fov: number): Frame {
   const up = V().crossVectors(right, look).normalize();
   const ext = (a: V3) => (Math.abs(s.x * a.x) + Math.abs(s.y * a.y) + Math.abs(s.z * a.z)) / 2;
   const tanV = Math.tan(THREE.MathUtils.degToRad(fov / 2));
-  let usableW = W, usableH = H - 120; // the top bar and the bottom pills
-  if (def.card) {
-    if (narrow()) usableH = Math.max(H * 0.3, H - layout.sheetH - 170);
-    else usableW = Math.max(W * 0.4, W - cardWidth() - 60);
-  }
-  const fit = narrow() && def.fitNarrow ? def.fitNarrow : def.fit;
+  // a part comes with its own margin
+  const fit = part ? 1 : narrow() && def.fitNarrow ? def.fitNarrow : def.fit;
   const d = fit * Math.max(ext(up) / (tanV * (usableH / H)), ext(right) / (tanV * (usableW / H))) + ext(back);
   return { tgt: c, pos: c.clone().addScaledVector(back, d) };
 }
@@ -187,7 +200,8 @@ export default function CameraRig() {
     useRoom.getState().setFlying(false);
   };
 
-  const flyTo = (page: Page, opts: { dur?: number; soft?: boolean; instant?: boolean; prev?: Page; land?: () => void } = {}) => {
+  /** `quiet`: a glide within the page (to another row of the bookshelf), so the card stays open */
+  const flyTo = (page: Page, opts: { dur?: number; soft?: boolean; instant?: boolean; prev?: Page; quiet?: boolean; land?: () => void } = {}) => {
     // back home from a station: face the thing you were just looking at
     if (page === "home" && opts.prev) {
       const box = opts.prev === "window" ? null : stationBox(opts.prev);
@@ -213,7 +227,7 @@ export default function CameraRig() {
     } else if (!opts.dur && (page === "window" || prev === "window")) dur = 1.7;
     loose();
     controls.enabled = false;
-    useRoom.getState().setFlying(true);
+    if (!opts.quiet) useRoom.getState().setFlying(true);
     fly.current = {
       t: 0, start: performance.now(), dur, via, soft: opts.soft,
       fromT: controls.target.clone(), fromP: rig.position.clone(), toT: dest.tgt, toP: dest.pos,
@@ -236,6 +250,11 @@ export default function CameraRig() {
           land: () => { if (start !== "home") useRoom.getState().go(start, { fromHistory: true }); },
         });
       } else if (s.page !== p.page && s.entered) flyTo(s.page, { prev: p.page });
+      // on a short screen the bookshelf frames the row with the chosen book: pick another and the camera glides to its row
+      else if (s.stackSel !== p.stackSel && s.page === "stack" && s.entered && closeUp("stack", sizeRef.current.width, sizeRef.current.height)) {
+        dropHover();
+        flyTo("stack", { dur: 1, quiet: true, prev: "stack" });
+      }
     });
     look.turn = (a) => {
       const pg = useRoom.getState().page;

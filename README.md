@@ -61,7 +61,9 @@ All in [`components/room/camera/`](components/room/camera/):
   panorama, and the lens widens. Coming back from a station, you face the thing you just left.
 - **Stations, not hand-placed cameras.** Each page registers its object (`registerStation`). `frameFor()` measures
   the object's bounding box and backs the camera away along the station's direction until the box fits the part of
-  the screen the card leaves free. Move an object and its page re-frames itself.
+  the screen the card leaves free. Move an object and its page re-frames itself. On a short screen (a phone, above
+  the card) the bookshelf can't be seen whole at a size you can read, so the camera frames the row with the chosen
+  book from side to side, and glides to another row when you pick a book on it.
 - **Two cameras.** `rig` is driven by OrbitControls and by flights. The rendered camera copies it, stays inside the
   walls, slides sideways with `setViewOffset` so the object sits beside the card, and drifts a few millimetres like a
   handheld camera.

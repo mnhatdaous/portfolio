@@ -25,6 +25,22 @@ const COLORS = ["#7b2d26", "#1f3a5f", "#2e5e4e", "#b8892d", "#3a3a44", "#5d4691"
 
 type Book = { i: number; name: string; x: number; y: number; w: number; h: number; d: number; color: string; ink: string; tilt: number; push: number };
 
+/** the shelf a skill's book stands on, counted from the bottom */
+const rowOf = (i: number) => ROWS.findIndex((groups) => groups.includes(allSkills[i]?.group));
+
+/** what the camera frames on a short screen (a phone, above the card), in the shelf frame's own coordinates: the row
+ * with the chosen book, or the top two rows before one is chosen, from the board under the books to just over the
+ * tallest of them, and the shelf from side to side with a finger's width to spare. Only the front of the shelf, where
+ * the spines are, so they come out in the middle of the picture. */
+function partToFrame(sel: number) {
+  const row = sel >= 0 ? rowOf(sel) : -1;
+  const [lo, hi] = row >= 0 ? [row, row] : [ROWS.length - 2, ROWS.length - 1];
+  return new THREE.Box3(
+    new THREE.Vector3(-WIDTH / 2 - 0.025, BOARDS[lo] - 0.03, DEPTH / 2 - 0.04),
+    new THREE.Vector3(WIDTH / 2 + 0.025, BOARDS[hi] + 0.37, DEPTH / 2 + 0.04),
+  );
+}
+
 /** a book w wide and h tall that has slid out at the bottom and leans back (top toward -x) by `a` onto a neighbour
  * whose right face is at xn, hn tall: its bottom corner on the board, its face against the neighbour's top edge (or
  * its own top corner against the neighbour's face, when the neighbour is the taller). Returns its centre, y measured
@@ -104,7 +120,16 @@ function drawSpine(ctx: CanvasRenderingContext2D, b: Book) {
 
 export default function Bookshelf() {
   const ref = useRef<THREE.Group>(null);
-  useEffect(() => { registerStation("stack", ref.current); return () => registerStation("stack", null); }, []);
+  useEffect(() => {
+    const part = () => {
+      const o = ref.current;
+      if (!o) return null;
+      o.updateWorldMatrix(true, false);
+      return partToFrame(useRoom.getState().stackSel).applyMatrix4(o.matrixWorld);
+    };
+    registerStation("stack", ref.current, part);
+    return () => registerStation("stack", null);
+  }, []);
   const books = useMemo(layoutBooks, []);
   const spines = useMemo(() => books.map((b) => canvasTexture(64, 400, (ctx) => drawSpine(ctx, b))), [books]);
   useEffect(() => {
