@@ -2,9 +2,10 @@
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo } from "react";
 import * as THREE from "three";
-import { mergeGeometries, mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 import { SKY, U, useSeason, type Season } from "../lib/sky";
 import { rng } from "../lib/textures";
+import { Trees } from "./Trees";
+import { POINT_SCALE, TIME, groundY } from "./view";
 
 // The view: a hillside of maples and firs running down to a lakeside town, the lake, and snowy mountains under soft
 // streaks of cloud. It keeps the room's time and season (lib/sky.ts): through the day the sky, the light on the
@@ -17,8 +18,6 @@ import { rng } from "../lib/textures";
 export const SUN = SKY.sun;
 const LAKE_Y = -14;
 const SKY_R = 215;
-/** shared by the foliage shaders, so the trees sway together */
-const TIME = { value: 0 };
 
 const NOISE = /* glsl */ `
   float hash11(float p){ p = fract(p * .1031); p *= p + 33.33; p *= p + p; return fract(p); }
@@ -37,13 +36,6 @@ const VERT_WORLD = /* glsl */ `
 
 const col = (hex: string) => ({ value: new THREE.Color(hex) });
 
-/** the ground: the house stands at the top of a bluff; below it the hillside runs down to the shore at about 100 m */
-export function groundY(x: number, z: number) {
-  const r = Math.hypot(x, z), a = Math.atan2(x, -z);
-  const bumps = Math.sin(a * 5 + r * 0.05) * 0.8 + Math.sin(a * 13 - r * 0.11) * 0.4;
-  const t = THREE.MathUtils.smoothstep(r, 5, 20);
-  return -2 - 7.5 * t - 4.5 * THREE.MathUtils.clamp((r - 20) / 80, 0, 1) + bumps * Math.min(1, r / 25);
-}
 
 // ---------------------------------------------------------------- the sky
 function Sky() {
@@ -299,7 +291,6 @@ const WINDOW_FRAG = /* glsl */ `
     gl_FragColor = vec4(vColor * 2.4 * a, 1.);
   }`;
 /** the size of a metre at a metre away, in pixels: for points sized in the world */
-const POINT_SCALE = { value: 800 };
 
 function Town({ season }: { season: Season }) {
   const { meshes, roofs, roofMesh } = useMemo(() => {
@@ -377,236 +368,6 @@ function Town({ season }: { season: Season }) {
     roofs.forEach((r, i) => roofMesh.setColorAt(i, season === "winter" ? c.copy(r).lerp(snow, 0.85) : r));
     if (roofMesh.instanceColor) roofMesh.instanceColor.needsUpdate = true;
   }, [roofs, roofMesh, season]);
-  return <>{meshes.map((m, i) => <primitive key={i} object={m} />)}</>;
-}
-
-// ---------------------------------------------------------------- trees: spruces, and maples turning
-/** Lambert with vertex colours, a leafy speckle and a slow sway; the sway and the speckle use the instance's position */
-function foliage(sway: number, leaf: number, side: THREE.Side = THREE.FrontSide) {
-  const m = new THREE.MeshLambertMaterial({ color: "#ffffff", vertexColors: true, side });
-  const uSway = { value: sway }, uLeafScale = { value: leaf };
-  m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, { uTime: TIME, uSway, uLeafScale, uSnow: U.snow });
-    s.vertexShader = s.vertexShader
-      .replace("#include <common>", "#include <common>\nuniform float uTime, uSway, uLeafScale;\nvarying vec3 vLeaf;\nvarying float vUp;")
-      .replace("#include <begin_vertex>", /* glsl */ `#include <begin_vertex>
-        vec3 ip = instanceMatrix[3].xyz;
-        float ph = ip.x * .37 + ip.z * .23;
-        transformed += vec3(sin(uTime * 1.3 + ph), 0., cos(uTime * 1.05 + ph * 1.3)) * uSway * (position.y + 1.);
-        vLeaf = ip * .21 + position * uLeafScale;
-        vUp = normalize((modelMatrix * instanceMatrix * vec4(objectNormal, 0.)).xyz).y;`);
-    s.fragmentShader = s.fragmentShader
-      .replace("#include <common>", /* glsl */ `#include <common>
-        uniform float uSnow;
-        varying vec3 vLeaf;
-        varying float vUp;
-        float lh(vec3 p){ p = fract(p * .3183099 + .1); p *= 17.; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
-        float ln(vec3 x){
-          vec3 i = floor(x), f = fract(x); f = f * f * (3. - 2. * f);
-          return mix(mix(mix(lh(i), lh(i + vec3(1., 0., 0.)), f.x), mix(lh(i + vec3(0., 1., 0.)), lh(i + vec3(1., 1., 0.)), f.x), f.y),
-                     mix(mix(lh(i + vec3(0., 0., 1.)), lh(i + vec3(1., 0., 1.)), f.x), mix(lh(i + vec3(0., 1., 1.)), lh(i + vec3(1., 1., 1.)), f.x), f.y), f.z);
-        }`)
-      .replace("#include <color_fragment>", /* glsl */ `#include <color_fragment>
-        float leaf = ln(vLeaf * 4.) * .55 + ln(vLeaf * 10.) * .45;
-        diffuseColor.rgb *= .62 + .7 * leaf;
-        // in winter, snow on whatever faces up
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.93, .96, 1.), uSnow * smoothstep(.2, .7, vUp) * (.65 + .35 * leaf));`);
-  };
-  m.customProgramCacheKey = () => "foliage";
-  return m;
-}
-
-/** a colour attribute: a shade (or an rgb tint) per vertex */
-function shadeVertices(g: THREE.BufferGeometry, shade: (i: number) => number | [number, number, number]) {
-  const n = g.attributes.position.count, c = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) {
-    const v = shade(i);
-    c.set(typeof v === "number" ? [v, v, v] : v, i * 3);
-  }
-  g.setAttribute("color", new THREE.BufferAttribute(c, 3));
-  return g;
-}
-
-/** a spruce one unit tall: a short trunk, and tiers of branches narrowing to a spire. Each tier is an open cone whose
- * rim is a star: the branch tips reach out and hang down, the gaps between them pull in. Darker inside, lighter at the
- * tips, as new growth is. */
-function spruceGeometry(seed: number) {
-  const r = rng(seed), parts: THREE.BufferGeometry[] = [];
-  parts.push(shadeVertices(new THREE.CylinderGeometry(0.01, 0.02, 0.2, 6).translate(0, 0.1, 0), () => 0.3));
-  const tiers = 10;
-  for (let k = 0; k < tiers; k++) {
-    const t = k / (tiers - 1), rad = 0.13 * Math.pow(1 - t, 1.1) + 0.015, h = 0.16 - t * 0.07, y = 0.12 + t * 0.78;
-    const seg = 2 * (7 + Math.floor(r() * 3)), cols = seg + 1;
-    const reach = Array.from({ length: seg }, (_, c) => (c % 2 ? 0.5 + r() * 0.12 : 0.9 + r() * 0.3));
-    const droop = Array.from({ length: seg }, (_, c) => (c % 2 ? 0.008 : 0.03 + r() * 0.03) * (1 - t * 0.5));
-    const g = new THREE.ConeGeometry(rad, h, seg, 2, true);
-    const p = g.attributes.position;
-    // rows run from the apex (0) to the rim (2); the seam's last column repeats the first
-    for (let row = 1; row < 3; row++) {
-      for (let col = 0; col < cols; col++) {
-        const i = row * cols + col, c = col % seg, sc = row === 2 ? reach[c] : 0.75 + 0.25 * reach[c];
-        p.setXYZ(i, p.getX(i) * sc, p.getY(i) - droop[c] * (row === 2 ? 1 : 0.3), p.getZ(i) * sc);
-      }
-    }
-    shadeVertices(g, (i) => {
-      const row = Math.floor(i / cols), tip = ((i % cols) % seg) % 2 === 0;
-      return row === 0 ? 0.55 : row === 1 ? 0.72 : tip ? 1.12 : 0.8;
-    });
-    g.rotateY(r() * Math.PI * 2).translate(0, y + h / 2, 0);
-    g.computeVertexNormals();
-    parts.push(g);
-  }
-  parts.push(shadeVertices(new THREE.ConeGeometry(0.008, 0.09, 6).translate(0, 1.0, 0), () => 0.7));
-  return mergeGeometries(parts)!;
-}
-
-/** a maple's crown, about two units across and one and a half tall: clumps of small lumpy lobes, denser in the
- * middle and ragged at the edge, darker underneath and inside, each lobe a slightly different shade */
-function crownGeometry(seed: number) {
-  const r = rng(seed), parts: THREE.BufferGeometry[] = [], v = new THREE.Vector3();
-  const unit = new THREE.IcosahedronGeometry(1, 1);
-  unit.deleteAttribute("uv");
-  unit.deleteAttribute("normal");
-  const lobe = mergeVertices(unit);
-  const clumps = 6 + Math.floor(r() * 3);
-  for (let c = 0; c < clumps; c++) {
-    const u = r() * Math.PI * 2, w = Math.acos(1 - r() * 1.5), cr = 0.4 + r() * 0.2;
-    const cc = new THREE.Vector3(Math.sin(w) * Math.cos(u) * cr, Math.cos(w) * 0.36, Math.sin(w) * Math.sin(u) * cr);
-    const n = 4 + Math.floor(r() * 3);
-    for (let k = 0; k < n; k++) {
-      const g = lobe.clone(), sz = 0.2 + r() * 0.13, ph = r() * 10;
-      const at = cc.clone().add(new THREE.Vector3((r() - 0.5) * 0.34, (r() - 0.5) * 0.24, (r() - 0.5) * 0.34));
-      const tint = [1 + (r() - 0.5) * 0.16, 1 + (r() - 0.5) * 0.16, 1 + (r() - 0.5) * 0.1];
-      const p = g.attributes.position;
-      for (let i = 0; i < p.count; i++) {
-        v.fromBufferAttribute(p, i);
-        const bump = 1 + 0.17 * Math.sin(v.x * 4.6 + ph) * Math.sin(v.y * 3.9 + ph * 1.3) * Math.sin(v.z * 4.3 + ph * 0.7) + 0.06 * Math.sin(v.x * 9.7 - v.z * 8.3 + ph);
-        v.multiplyScalar(sz * bump).add(at);
-        p.setXYZ(i, v.x, v.y, v.z);
-      }
-      shadeVertices(g, (i) => {
-        v.fromBufferAttribute(p, i);
-        const k2 = 0.58 + 0.4 * THREE.MathUtils.smoothstep(v.y, -0.55, 0.6) + 0.12 * THREE.MathUtils.smoothstep(Math.hypot(v.x, v.z), 0.35, 0.85);
-        return [k2 * tint[0], k2 * tint[1], k2 * tint[2]];
-      });
-      g.computeVertexNormals();
-      parts.push(g);
-    }
-  }
-  return mergeGeometries(parts)!;
-}
-
-/** a maple's trunk and its first branches, one unit tall, reaching up into the crown */
-function mapleWoodGeometry(seed: number) {
-  const r = rng(seed), parts: THREE.BufferGeometry[] = [new THREE.CylinderGeometry(0.016, 0.03, 0.7, 7).translate(0, 0.35, 0)];
-  for (let k = 0; k < 3; k++) {
-    const len = 0.26 + r() * 0.08;
-    parts.push(new THREE.CylinderGeometry(0.006, 0.012, len, 5).translate(0, len / 2, 0).rotateZ(0.55 + r() * 0.3).rotateY((k / 3) * Math.PI * 2 + r() * 0.8).translate(0, 0.42 + r() * 0.12, 0));
-  }
-  return mergeGeometries(parts)!;
-}
-
-type Tree = { a: number; r: number; h: number; kind: "fir" | "maple"; crown?: number };
-// the trees that frame the window, placed by hand: tall firs either side, a big maple below, a little left of centre
-const FRAMING: Tree[] = [
-  { a: -0.78, r: 15, h: 20, kind: "fir" }, { a: -1.12, r: 14, h: 16, kind: "fir" }, { a: -0.58, r: 25, h: 17, kind: "fir" },
-  { a: -1.5, r: 19, h: 7, kind: "maple" }, { a: -1.82, r: 19, h: 16, kind: "fir" },
-  { a: 0.72, r: 16, h: 21, kind: "fir" }, { a: 1.05, r: 14.5, h: 17, kind: "fir" }, { a: 0.5, r: 28, h: 16, kind: "fir" },
-  { a: 1.42, r: 19, h: 7, kind: "maple" }, { a: 1.78, r: 18, h: 15, kind: "fir" },
-  { a: -0.22, r: 21, h: 8, kind: "maple", crown: 1.35 }, { a: 0.18, r: 25, h: 7, kind: "maple" }, { a: 0.02, r: 18, h: 6, kind: "maple" },
-];
-/** the maples through the year: fresh green and blossom in spring, deep green in summer, turning in autumn, laden with
- * snow in winter */
-const MAPLE: Record<Season, THREE.Color[]> = Object.fromEntries(Object.entries({
-  autumn: ["#d9822b", "#e6a640", "#c0602a", "#e8c35a", "#cf7a2e", "#b9552c", "#9aa54a", "#d99a3a"],
-  spring: ["#9cc75a", "#8dbb4f", "#f2b6c6", "#a9cf6a", "#7fae4a", "#f6d3dc", "#b5d77a", "#93c25c"],
-  summer: ["#4f7f34", "#5a8a3a", "#46752f", "#6a9644", "#3f6b2c", "#58883c", "#4b7a35", "#62903f"],
-  winter: ["#e9eff5", "#dfe7ef", "#d6dfe9", "#eef3f8", "#cbd5e1", "#e3eaf1", "#d1dae5", "#e6edf4"],
-}).map(([k, v]) => [k, v.map((h) => new THREE.Color(h))])) as Record<Season, THREE.Color[]>;
-const FIR = ["#2e4a3b", "#34523f", "#294236", "#3a5a44"].map((h) => new THREE.Color(h));
-const EYE_Y = 1.42;
-
-/** in front of the window, trees stay below the line of the far shore so the view stays open */
-function maxHeight(a: number, r: number, ground: number) {
-  if (Math.abs(a) > 0.6 || r > 50) return Infinity;
-  return EYE_Y - r * Math.tan(0.14) - ground;
-}
-
-function Trees({ season }: { season: Season }) {
-  const { meshes, crowns } = useMemo(() => {
-    const r = rng(41);
-    const trees: Tree[] = [...FRAMING];
-    // the rest of the hillside: thicker at the sides, thinning out among the houses
-    for (let k = 0; k < 1200 && trees.length < 300; k++) {
-      const a = (r() - 0.5) * 3.9, rad = 13 + r() * 85;
-      const side = Math.min(1, Math.abs(a) / 0.9);
-      if (r() > 0.3 + side * 0.55 - (rad > 45 ? 0.12 : 0)) continue;
-      const x = Math.sin(a) * rad, z = -Math.cos(a) * rad;
-      if (trees.some((t) => (Math.sin(t.a) * t.r - x) ** 2 + (-Math.cos(t.a) * t.r - z) ** 2 < (rad < 30 ? 20 : 26))) continue;
-      const fir = r() < (rad > 45 ? 0.6 : 0.42);
-      const cap = maxHeight(a, rad, groundY(x, z));
-      const h = Math.min(cap, fir ? 8 + r() * 11 : 5 + r() * 4);
-      if (h < 3.5) continue;
-      trees.push({ a, r: rad, kind: fir ? "fir" : "maple", h });
-    }
-
-    const o = new THREE.Object3D(), out: THREE.Object3D[] = [];
-    const firs = trees.filter((t) => t.kind === "fir"), maples = trees.filter((t) => t.kind === "maple");
-
-    // spruces, in three shapes
-    const spruceMat = foliage(0.004, 3, THREE.DoubleSide);
-    [11, 12, 13].map(spruceGeometry).forEach((geo, v, all) => {
-      const mine = firs.filter((_, i) => i % all.length === v);
-      const mesh = new THREE.InstancedMesh(geo, spruceMat, mine.length);
-      mine.forEach((t, i) => {
-        const x = Math.sin(t.a) * t.r, z = -Math.cos(t.a) * t.r, w = 0.9 + r() * 0.25;
-        o.position.set(x, groundY(x, z) - 0.3, z);
-        o.rotation.set((r() - 0.5) * 0.04, r() * 6.28, (r() - 0.5) * 0.04);
-        o.scale.set(t.h * w, t.h, t.h * w);
-        o.updateMatrix();
-        mesh.setMatrixAt(i, o.matrix);
-        mesh.setColorAt(i, FIR[Math.floor(r() * FIR.length)].clone().offsetHSL(0, 0, (r() - 0.5) * 0.04));
-      });
-      out.push(mesh);
-    });
-
-    // maples: four crowns to choose from, and their trunks; each crown keeps its own pick of colour for the season
-    const crowns: { mesh: THREE.InstancedMesh; pick: number[]; dh: number[]; dl: number[] }[] = [];
-    const crownMat = foliage(0.006, 2.4);
-    const trunks = new THREE.InstancedMesh(mapleWoodGeometry(31), new THREE.MeshLambertMaterial({ color: "#4a3a2e" }), maples.length);
-    [21, 22, 23, 24].map(crownGeometry).forEach((geo, v, all) => {
-      const mine = maples.map((t, i) => ({ t, i })).filter(({ i }) => i % all.length === v);
-      const mesh = new THREE.InstancedMesh(geo, crownMat, mine.length), crown = { mesh, pick: [] as number[], dh: [] as number[], dl: [] as number[] };
-      crowns.push(crown);
-      mine.forEach(({ t, i }, j) => {
-        const x = Math.sin(t.a) * t.r, z = -Math.cos(t.a) * t.r, y0 = groundY(x, z) - 0.3;
-        const cs = t.h * 0.36 * (t.crown ?? 1), yaw = r() * 6.28;
-        o.position.set(x, y0, z);
-        o.rotation.set(0, yaw, 0);
-        o.scale.setScalar(t.h);
-        o.updateMatrix();
-        trunks.setMatrixAt(i, o.matrix);
-        o.position.set(x, y0 + t.h - cs * 0.9, z);
-        o.scale.set(cs * (0.9 + r() * 0.2), cs * (0.85 + r() * 0.2), cs * (0.9 + r() * 0.2));
-        o.updateMatrix();
-        mesh.setMatrixAt(j, o.matrix);
-        crown.pick.push(r());
-        crown.dh.push((r() - 0.5) * 0.02);
-        crown.dl.push((r() - 0.5) * 0.06);
-        mesh.setColorAt(j, MAPLE.autumn[0]);
-      });
-      out.push(mesh);
-    });
-    out.push(trunks);
-    return { meshes: out, crowns };
-  }, []);
-  useEffect(() => {
-    const pal = MAPLE[season], c = new THREE.Color();
-    crowns.forEach(({ mesh, pick, dh, dl }) => {
-      pick.forEach((p, j) => mesh.setColorAt(j, c.copy(pal[Math.floor(p * pal.length)]).offsetHSL(dh[j], 0, dl[j])));
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-    });
-  }, [crowns, season]);
   return <>{meshes.map((m, i) => <primitive key={i} object={m} />)}</>;
 }
 

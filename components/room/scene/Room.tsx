@@ -1,13 +1,15 @@
 "use client";
-import { useFrame } from "@react-three/fiber";
+import { useFrame, type ThreeEvent } from "@react-three/fiber";
 import { useMemo, useRef } from "react";
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+import { sound } from "../lib/audio";
 import { BACK_LABEL, clickable, clickOutside, solid } from "../lib/interact";
 import { concreteTexture, plasterTexture, rugTexture } from "../lib/textures";
 import { soft } from "../lib/shapes";
 import { useRoom } from "../store";
 import Chair from "./Chair";
+import { pickTree, shakeTree, treeLabel } from "./Trees";
 
 // The study: one room on a hill above the lake. Over the desk the glass runs corner to corner and on up into a glazed
 // roof between slim black steel rafters, like a sunroom; the side windows, on the same sill, run back to the middle of
@@ -169,11 +171,34 @@ export default function Room() {
     };
   }, []);
   const side = useMemo(sideGlass, []);
-  // at home the glass takes you to the window; from anywhere else a click on the view is a click outside
-  const lookOut = clickable(
-    () => (useRoom.getState().page === "home" ? "LOOK OUTSIDE" : BACK_LABEL),
-    () => (useRoom.getState().page === "home" ? useRoom.getState().go("window") : clickOutside()),
-  );
+  // a click on the view: on a tree it shakes the tree; anywhere else, at home it takes you to the window, and from
+  // anywhere else it's a click outside
+  const lookOut = useMemo(() => {
+    const show = (e: ThreeEvent<PointerEvent>) => {
+      e.stopPropagation();
+      const t = pickTree(e.ray);
+      const label = t ? treeLabel(t) : useRoom.getState().page === "home" ? "LOOK OUTSIDE" : BACK_LABEL;
+      if (useRoom.getState().hover !== label) useRoom.getState().setHover(label);
+      document.body.style.cursor = "pointer";
+    };
+    return {
+      onPointerOver: show,
+      onPointerMove: show,
+      onPointerOut: () => {
+        useRoom.getState().setHover(null);
+        document.body.style.cursor = "";
+      },
+      onClick: (e: ThreeEvent<MouseEvent>) => {
+        if (e.delta > 6) return;
+        e.stopPropagation();
+        const t = pickTree(e.ray);
+        if (t) return shakeTree(t, e.camera);
+        if (useRoom.getState().page !== "home") return clickOutside();
+        sound.click();
+        useRoom.getState().go("window");
+      },
+    };
+  }, []);
 
   return (
     <group>

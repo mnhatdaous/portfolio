@@ -1,11 +1,15 @@
 "use client";
-import { useMemo } from "react";
+import { useFrame } from "@react-three/fiber";
+import { useMemo, useRef, type ReactNode } from "react";
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { sound } from "../lib/audio";
+import { clickable } from "../lib/interact";
 import { rng } from "../lib/textures";
 
 // The green in the room: an olive tree, a fiddle-leaf fig, a monstera and a rubber plant. Trunks and branches are
-// tapered tubes along curves; leaves are instanced, so there can be a lot of them.
+// tapered tubes along curves; leaves are instanced, so there can be a lot of them. A click shakes any of them: it sways
+// about the top of its soil, settles, and its leaves rustle.
 
 type Item = { m: THREE.Matrix4; c?: THREE.Color };
 function Instances({ geometry, material, items }: { geometry: THREE.BufferGeometry; material: THREE.Material; items: Item[] }) {
@@ -30,6 +34,42 @@ function Pot({ r, h, color, rough = 0.75 }: { r: number; h: number; color: strin
       <mesh position={[0, h / 2, 0]} castShadow receiveShadow material={mat}><cylinderGeometry args={[r, r * 0.82, h, 32, 1, true]} /></mesh>
       <mesh position={[0, 0.004, 0]} material={mat}><cylinderGeometry args={[r * 0.82, r * 0.82, 0.008, 32]} /></mesh>
       <mesh position={[0, h - 0.025, 0]} material={soilMat}><cylinderGeometry args={[r * 0.96, r * 0.96, 0.01, 32]} /></mesh>
+    </group>
+  );
+}
+
+/** a plant you can shake: a click sways what grows from the pot about the top of the soil, and it settles while the
+ * leaves rustle. The pot is part of what you can click, but stays put. */
+function Shaker({ label, soil, pot, children }: { label: string; soil: number; pot: ReactNode; children: ReactNode }) {
+  const ref = useRef<THREE.Group>(null), t = useRef(-1);
+  useFrame((_, dt) => {
+    const g = ref.current;
+    if (!g || t.current < 0) return;
+    t.current += dt;
+    const k = t.current, e = Math.exp(-k * 2.4);
+    g.rotation.set(0.07 * e * Math.sin(k * 11), 0, 0.055 * e * Math.sin(k * 9 + 1));
+    if (k > 3) {
+      g.rotation.set(0, 0, 0);
+      t.current = -1;
+    }
+  });
+  const props = useMemo(() => clickable(label, (e) => {
+    t.current = 0;
+    // heard from where it stands
+    const rel = new THREE.Vector3();
+    ref.current?.getWorldPosition(rel);
+    rel.sub(e.camera.position).normalize();
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(e.camera.quaternion);
+    sound.rustle(1, THREE.MathUtils.clamp(rel.dot(right) * 1.4, -0.9, 0.9), false);
+  }), [label]);
+  return (
+    <group {...props}>
+      {pot}
+      <group position={[0, soil, 0]}>
+        <group ref={ref}>
+          <group position={[0, -soil, 0]}>{children}</group>
+        </group>
+      </group>
     </group>
   );
 }
@@ -191,9 +231,10 @@ export function OliveTree() {
   }, []);
   return (
     <group position={[2.8, 0, 2.8]}>
-      <Pot r={0.21} h={0.44} color="#3b3e43" rough={0.85} />
-      <mesh geometry={wood} castShadow receiveShadow material={m.bark} />
-      <Instances geometry={geo} material={m.leaf} items={leaves} />
+      <Shaker label="OLIVE TREE · GIVE IT A SHAKE" soil={0.415} pot={<Pot r={0.21} h={0.44} color="#3b3e43" rough={0.85} />}>
+        <mesh geometry={wood} castShadow receiveShadow material={m.bark} />
+        <Instances geometry={geo} material={m.leaf} items={leaves} />
+      </Shaker>
     </group>
   );
 }
@@ -221,9 +262,10 @@ export function FiddleLeafFig() {
   }, []);
   return (
     <group position={[-2.85, 0, -0.1]}>
-      <Pot r={0.18} h={0.36} color="#e9e3d8" />
-      <mesh geometry={wood} castShadow material={m.trunk} />
-      <Instances geometry={geo} material={m.leaf} items={leaves} />
+      <Shaker label="FIDDLE-LEAF FIG · GIVE IT A SHAKE" soil={0.335} pot={<Pot r={0.18} h={0.36} color="#e9e3d8" />}>
+        <mesh geometry={wood} castShadow material={m.trunk} />
+        <Instances geometry={geo} material={m.leaf} items={leaves} />
+      </Shaker>
     </group>
   );
 }
@@ -250,9 +292,10 @@ export function Monstera() {
   }, []);
   return (
     <group position={[-2.2, 0, -1.75]}>
-      <Pot r={0.19} h={0.34} color="#f0ece4" rough={0.35} />
-      <mesh geometry={stems} castShadow material={m.stem} />
-      <Instances geometry={leafGeo} material={m.leaf} items={leaves} />
+      <Shaker label="MONSTERA · GIVE IT A SHAKE" soil={0.315} pot={<Pot r={0.19} h={0.34} color="#f0ece4" rough={0.35} />}>
+        <mesh geometry={stems} castShadow material={m.stem} />
+        <Instances geometry={leafGeo} material={m.leaf} items={leaves} />
+      </Shaker>
     </group>
   );
 }
@@ -280,9 +323,10 @@ export function RubberPlant() {
   }, []);
   return (
     <group position={[2.5, 0, -1.95]}>
-      <Pot r={0.17} h={0.32} color="#b8663f" rough={0.85} />
-      <mesh geometry={stems} castShadow material={m.stem} />
-      <Instances geometry={geo} material={m.leaf} items={leaves} />
+      <Shaker label="RUBBER PLANT · GIVE IT A SHAKE" soil={0.295} pot={<Pot r={0.17} h={0.32} color="#b8663f" rough={0.85} />}>
+        <mesh geometry={stems} castShadow material={m.stem} />
+        <Instances geometry={geo} material={m.leaf} items={leaves} />
+      </Shaker>
     </group>
   );
 }

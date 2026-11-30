@@ -98,9 +98,16 @@ class Soundscape {
   private birds() {
     const ctx = this.ctx;
     if (!ctx || !this.on) return;
-    const t0 = ctx.currentTime + 0.05, n = 2 + Math.floor(Math.random() * 5), base = 2600 + Math.random() * 2200;
+    this.chirps(ctx.currentTime + 0.05, Math.random() * 1.6 - 0.8);
+    this.birdTimer = window.setTimeout(() => this.birds(), 2200 + Math.random() * 6500);
+  }
+
+  /** one bird's few quick chirps, panned left or right */
+  private chirps(t0: number, panTo: number, loud = 1) {
+    const ctx = this.ctx!;
+    const n = 2 + Math.floor(Math.random() * 5), base = 2600 + Math.random() * 2200;
     const pan = ctx.createStereoPanner();
-    pan.pan.value = Math.random() * 1.6 - 0.8;
+    pan.pan.value = Math.max(-1, Math.min(1, panTo));
     pan.connect(this.master);
     let t = t0;
     for (let i = 0; i < n; i++) {
@@ -110,14 +117,58 @@ class Soundscape {
       o.frequency.exponentialRampToValueAtTime(f * (Math.random() < 0.5 ? 1.35 : 0.75), t + len);
       const g = ctx.createGain();
       g.gain.setValueAtTime(0.0001, t);
-      g.gain.exponentialRampToValueAtTime(0.012 + Math.random() * 0.012, t + 0.012);
+      g.gain.exponentialRampToValueAtTime((0.012 + Math.random() * 0.012) * loud, t + 0.012);
       g.gain.exponentialRampToValueAtTime(0.0001, t + len);
       o.connect(g).connect(pan);
       o.start(t);
       o.stop(t + len + 0.02);
       t += len + 0.04 + Math.random() * 0.08;
     }
-    this.birdTimer = window.setTimeout(() => this.birds(), 2200 + Math.random() * 6500);
+  }
+
+  /** a tree shaken, `near` 0 to 1 by how close it is: its leaves rustling in a quick flurry, or in winter the snow
+   * sliding off it */
+  rustle(near: number, panTo: number, snow: boolean) {
+    const ctx = this.ctx;
+    if (!ctx || !this.on) return;
+    const t = ctx.currentTime, pan = ctx.createStereoPanner(), g = ctx.createGain(), src = ctx.createBufferSource();
+    pan.pan.value = panTo;
+    pan.connect(this.master);
+    src.buffer = this.noise;
+    src.connect(this.filter(ctx, snow ? "lowpass" : "bandpass", snow ? 1400 : 3200, snow ? 0.7 : 0.6)).connect(g).connect(pan);
+    const peak = (snow ? 0.32 : 0.22) * near, len = snow ? 1.4 : 1.1;
+    g.gain.setValueAtTime(0.0001, t);
+    if (snow) {
+      g.gain.exponentialRampToValueAtTime(peak, t + 0.05);
+    } else {
+      for (let k = 0; k < 9; k++) {
+        const at = t + k * 0.11 + Math.random() * 0.04, a = peak * Math.pow(0.78, k) * (0.6 + Math.random() * 0.4);
+        g.gain.exponentialRampToValueAtTime(Math.max(0.0002, a), at + 0.03);
+        g.gain.exponentialRampToValueAtTime(Math.max(0.0001, a * 0.25), at + 0.1);
+      }
+    }
+    g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    src.start(t, Math.random() * 2, len + 0.1);
+  }
+
+  /** birds flushed out of a tree: chirps from two or three of them, and the beat of their wings */
+  flock(panTo: number) {
+    const ctx = this.ctx;
+    if (!ctx || !this.on) return;
+    const t = ctx.currentTime;
+    for (let b = 0; b < 2 + Math.floor(Math.random() * 2); b++) this.chirps(t + 0.1 + b * 0.15, panTo + (Math.random() - 0.5) * 0.4, 2.2);
+    const pan = ctx.createStereoPanner();
+    pan.pan.value = panTo;
+    pan.connect(this.master);
+    for (let k = 0; k < 7; k++) {
+      const at = t + 0.05 + k * 0.085, src = ctx.createBufferSource(), g = ctx.createGain();
+      src.buffer = this.noise;
+      g.gain.setValueAtTime(0.0001, at);
+      g.gain.exponentialRampToValueAtTime(0.05 * Math.pow(0.82, k), at + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + 0.06);
+      src.connect(this.filter(ctx, "bandpass", 500 + Math.random() * 300, 0.9)).connect(g).connect(pan);
+      src.start(at, Math.random() * 3, 0.08);
+    }
   }
 
   /** the purr, made once as a few seconds of sound and looped: a train of soft low thumps about 25 a second (the

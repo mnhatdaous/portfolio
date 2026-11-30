@@ -5,7 +5,8 @@ into a sloped glass roof between slim black steel rafters, and the side windows 
 view fills half the circle and the sky shows overhead: maples turning, firs, a town on the shore, the lake and snowy
 mountains. A black cat sleeps on the desk under an architect's lamp; pet it. Beside it a pair of silver headphones hangs
 on an oak stand. The Mona Lisa, The Starry Night and The Great Wave hang above a big corduroy beanbag, and beside them
-a record player on a black steel stand, its records below, plays the music or stops it when you click it.
+a record player on a black steel stand, its records below, plays the music or stops it when you click it. Click any
+tree, out through the glass or in its pot, and it shakes: leaves, blossom or snow come down, and sometimes birds fly out.
 
 The day is the real one in Sài Gòn: the sun comes up on the right, crosses in front of the windows and sets on the
 left; at sunset the lamps come on (the pendant, the desk lamp and the reading lamp, each also a click to switch), and at
@@ -89,8 +90,11 @@ which reads as far away.
   low down
 - the lake: glints where the sun, or the moon, would reflect
 - a hillside running down from a bluff, so the treetops sit below the window line, and a town on the shore
-- the trees: firs as stacked cones, maples as clusters of lumpy blobs, with a leafy speckle and a slow sway; their
-  colours, the hillside's, the snowline and the snow on the roofs and the branches follow the season
+- the trees, in [`components/room/scene/Trees.tsx`](components/room/scene/Trees.tsx): spruces with tiers of drooping
+  branches, each a card of needles round a dark core, and maples whose crowns are clumps of leaf cards (in winter, bare
+  twigs with snow along them), all drawn on canvases, lit through when the sun is behind them, swaying slowly. A click
+  on the glass shakes the tree behind it. Their colours, the hillside's, the snowline and the snow on the roofs and the
+  branches follow the season
 - the air: falling snow, leaves or blossom, or fireflies on summer nights, as points drawn in a shader
 
 ## Map
@@ -106,7 +110,7 @@ which reads as far away.
 | `components/room/hud/Music.tsx` | the music's button in the bottom bar, and its `<audio>` element |
 | `components/room/scene/` | the room and its glass roof, the desk and its things, the cat, the board, the bookshelf, the wall calendar (a picture of the lake for every month), the paintings and the record player, the view outside |
 | `components/room/lib/sky.ts` | the room's clock and season, the sun and the moon, and the colours of the hour |
-| `components/room/lib/audio.ts` | wind in the trees, birds, the lake, the cat's purr and meow, the needle on the record, all made with Web Audio |
+| `components/room/lib/audio.ts` | wind in the trees, birds, the lake, the cat's purr and meow, the needle on the record, a shaken tree's rustle and the birds it flushes, all made with Web Audio |
 | `components/room/lib/music.ts` | the music: starts on ENTER with sound on, fades with the sound switch, paused by its button or the record player |
 
 ## Keys and URLs
