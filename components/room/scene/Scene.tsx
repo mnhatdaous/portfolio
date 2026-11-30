@@ -17,7 +17,7 @@ import Outside from "./Outside";
 import Phone from "./Phone";
 import { FiddleLeafFig, Monstera, OliveTree, RubberPlant } from "./Plants";
 import { Calendar } from "./Calendar";
-import { DeskClock, DustMotes, Mug, PendantLamp, ReadingCorner } from "./Props";
+import { DustMotes, Mug, PendantLamp, ReadingCorner } from "./Props";
 import { DeskLamp } from "./DeskLamp";
 import { Headphones } from "./Headphones";
 import { Guitar, Paintings } from "./Art";
@@ -119,7 +119,6 @@ export default function Scene() {
       <Phone />
       <Cat />
       <Mug />
-      <DeskClock />
       <PendantLamp />
       <DeskLamp />
       <Headphones />

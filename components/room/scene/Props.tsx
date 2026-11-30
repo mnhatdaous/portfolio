@@ -9,7 +9,6 @@ import { clickable } from "../lib/interact";
 import { canvasTexture, rng } from "../lib/textures";
 import { soft } from "../lib/shapes";
 import { useRoom } from "../store";
-import { saigonTime } from "./Computer";
 import { DESK_Y } from "./Desk";
 import { HANG } from "./Room";
 
@@ -65,63 +64,6 @@ export function Mug() {
         <mesh position={[0, 0.04, 0]} material={m.coffee}><cylinderGeometry args={[0.038, 0.036, 0.08, 28]} /></mesh>
       </group>
       {m.steam.map((s, i) => <sprite key={i} ref={(o) => { puffs.current[i] = o; }} material={s} />)}
-    </group>
-  );
-}
-
-// ---------------------------------------------------------------- a small clock on the desk, on Saigon time
-function drawClock(ctx: CanvasRenderingContext2D) {
-  const W = ctx.canvas.width, c = W / 2;
-  ctx.fillStyle = "#f6f1e7";
-  ctx.fillRect(0, 0, W, W);
-  ctx.strokeStyle = "#2b2b2b";
-  for (let i = 0; i < 12; i++) {
-    const a = (i / 12) * Math.PI * 2;
-    ctx.lineWidth = i % 3 ? 3 : 6;
-    ctx.beginPath();
-    ctx.moveTo(c + Math.sin(a) * W * 0.36, c - Math.cos(a) * W * 0.36);
-    ctx.lineTo(c + Math.sin(a) * W * 0.44, c - Math.cos(a) * W * 0.44);
-    ctx.stroke();
-  }
-  const [h, mm] = saigonTime().split(":").map(Number);
-  const hand = (a: number, len: number, w: number, color: string) => {
-    ctx.strokeStyle = color;
-    ctx.lineWidth = w;
-    ctx.lineCap = "round";
-    ctx.beginPath();
-    ctx.moveTo(c, c);
-    ctx.lineTo(c + Math.sin(a) * len, c - Math.cos(a) * len);
-    ctx.stroke();
-  };
-  hand(((h % 12) + mm / 60) / 12 * Math.PI * 2, W * 0.24, 9, "#2b2b2b");
-  hand((mm / 60) * Math.PI * 2, W * 0.36, 6, "#2b2b2b");
-  ctx.fillStyle = "#c0632b";
-  ctx.beginPath();
-  ctx.arc(c, c, 8, 0, Math.PI * 2);
-  ctx.fill();
-}
-
-export function DeskClock() {
-  const face = useMemo(() => canvasTexture(256, 256, drawClock), []);
-  const m = useMemo(() => ({
-    body: new THREE.MeshStandardMaterial({ color: "#c0632b", roughness: 0.4 }),
-    face: new THREE.MeshStandardMaterial({ map: face.texture, roughness: 0.5 }),
-  }), [face]);
-  const minute = useRef("");
-  useFrame(() => {
-    const t = saigonTime();
-    if (t === minute.current) return;
-    minute.current = t;
-    drawClock(face.ctx);
-    face.texture.needsUpdate = true;
-  });
-  return (
-    <group position={[0.86, DESK_Y, -2.18]} rotation-y={-0.35}>
-      <mesh position={[0, 0.052, 0]} rotation-x={Math.PI / 2} castShadow receiveShadow material={m.body}><cylinderGeometry args={[0.048, 0.048, 0.032, 32]} /></mesh>
-      <mesh position={[0, 0.052, 0.0165]} material={m.face}><circleGeometry args={[0.041, 32]} /></mesh>
-      {[-1, 1].map((s) => (
-        <mesh key={s} position={[s * 0.026, 0.004, 0]} rotation-z={s * 0.4} castShadow material={m.body}><cylinderGeometry args={[0.004, 0.004, 0.016, 8]} /></mesh>
-      ))}
     </group>
   );
 }
