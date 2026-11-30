@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { ParametricGeometry } from "three/addons/geometries/ParametricGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { glowK, roomGlow } from "../lib/glow";
 import { clickable } from "../lib/interact";
 import { canvasTexture, rng } from "../lib/textures";
 import { soft } from "../lib/shapes";
@@ -14,8 +15,49 @@ import { HANG } from "./Room";
 
 // The things that only do something small when clicked, and the plants. They're what make the room feel lived in.
 
-// ---------------------------------------------------------------- a mug of coffee, steaming
+// ---------------------------------------------------------------- a latte in a double-walled glass, steaming
+// A cup of two glass walls with air between them and no handle; the coffee seems to float inside the outer glass. In
+// it, a latte: espresso at the bottom, milk over it, foam on top with a heart poured in it. It stands on a walnut
+// coaster. A click takes a sip; when it's gone, another.
 const MUG = new THREE.Vector3(0.84, DESK_Y, -1.86);
+/** the glass's profile, from the middle of its base out, up the outside, over the rim and down the inner wall to the
+ * middle of the inner floor, which floats 17 mm above the base */
+const CUP: [number, number][] = [
+  [0, 0], [0.03, 0], [0.036, 0.0015], [0.0392, 0.006], [0.0402, 0.03], [0.0408, 0.096],
+  [0.0402, 0.0985], [0.0384, 0.0993], [0.0366, 0.0982], [0.0358, 0.095],
+  [0.0352, 0.04], [0.0343, 0.026], [0.031, 0.0195], [0.02, 0.0172], [0, 0.017],
+];
+const FLOOR = 0.0172, BRIM = 0.084, COASTER = 0.006;
+/** the latte's shape, its floor following the glass's and its sides just inside the inner wall, one unit tall */
+const LATTE: [number, number][] = [[0, 0], [0.02, 0.0004], [0.0306, 0.0035], [0.0338, 0.012], [0.0347, 0.35], [0.0351, 1]];
+const LAYERS = [new THREE.Color("#33190d"), new THREE.Color("#6b3d22"), new THREE.Color("#a8754b"), new THREE.Color("#d9bb93")];
+
+/** the foam on top: cream, browner at the edge where the espresso shows, and a heart poured in the middle */
+function foamTexture() {
+  return canvasTexture(256, 256, (ctx, w, h) => {
+    const c = w / 2, g = ctx.createRadialGradient(c, c, 0, c, c, c);
+    g.addColorStop(0, "#c99a6a");
+    g.addColorStop(0.7, "#b98656");
+    g.addColorStop(0.9, "#9a6438");
+    g.addColorStop(1, "#7a4826");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = "#f8f1e4";
+    ctx.beginPath();
+    ctx.moveTo(c, c + 52);
+    ctx.bezierCurveTo(c - 70, c + 5, c - 58, c - 58, c - 18, c - 50);
+    ctx.bezierCurveTo(c - 6, c - 47, c, c - 36, c, c - 28);
+    ctx.bezierCurveTo(c, c - 36, c + 6, c - 47, c + 18, c - 50);
+    ctx.bezierCurveTo(c + 58, c - 58, c + 70, c + 5, c, c + 52);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(190,150,110,.6)";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(c, c - 78);
+    ctx.lineTo(c, c + 60);
+    ctx.stroke();
+  }).texture;
+}
 
 export function Mug() {
   const st = useRef({ level: 1 });
@@ -29,27 +71,45 @@ export function Mug() {
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, w, h);
     }).texture;
+    const env = roomGlow();
     return {
-      glaze: new THREE.MeshStandardMaterial({ color: "#9fb39a", roughness: 0.35, side: THREE.DoubleSide }),
-      coffee: new THREE.MeshStandardMaterial({ color: "#3b2416", roughness: 0.15 }),
+      glass: new THREE.MeshStandardMaterial({ color: "#f4f8fa", roughness: 0.04, metalness: 0.1, envMap: env, transparent: true, opacity: 0.2, depthWrite: false, side: THREE.DoubleSide }),
+      latte: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3 }),
+      foam: new THREE.MeshStandardMaterial({ map: foamTexture(), roughness: 0.7 }),
+      walnut: new THREE.MeshStandardMaterial({ color: "#5b3a25", roughness: 0.55, envMap: env }),
       steam: Array.from({ length: 4 }, () => new THREE.SpriteMaterial({ map: wisp, transparent: true, depthWrite: false, opacity: 0 })),
     };
+  }, []);
+  const g = useMemo(() => {
+    const cup = new THREE.LatheGeometry(CUP.map(([r, y]) => new THREE.Vector2(r, y)), 48);
+    const latte = new THREE.LatheGeometry(LATTE.map(([r, y]) => new THREE.Vector2(r, y)), 40);
+    // its layers by height: espresso, then milk, then the foam's edge
+    const p = latte.attributes.position, c = new Float32Array(p.count * 3), col = new THREE.Color();
+    for (let i = 0; i < p.count; i++) {
+      const y = p.getY(i), k = THREE.MathUtils.smoothstep(y, 0.3, 0.52), f = THREE.MathUtils.smoothstep(y, 0.84, 0.97);
+      col.copy(LAYERS[0]).lerp(LAYERS[1], THREE.MathUtils.smoothstep(y, 0.12, 0.32)).lerp(LAYERS[2], k).lerp(LAYERS[3], f);
+      col.toArray(c, i * 3);
+    }
+    latte.setAttribute("color", new THREE.BufferAttribute(c, 3));
+    return { cup, latte };
   }, []);
 
   useFrame(({ clock }, dt) => {
     const T = clock.elapsedTime, s = st.current;
+    m.glass.envMapIntensity = 1.6 * glowK();
+    m.walnut.envMapIntensity = 0.4 * glowK();
     if (liquid.current) liquid.current.scale.y += (Math.max(0.03, s.level) - liquid.current.scale.y) * Math.min(1, dt * 3);
-    // wisps rise, widen and fade, one after another; fewer as the mug empties
+    // wisps rise, widen and fade, one after another; fewer as the cup empties
     puffs.current.forEach((p, i) => {
       if (!p) return;
       const t = (T * 0.32 + i / 4) % 1;
-      p.position.set(Math.sin(T * 1.3 + i * 2) * 0.014 * t, 0.1 + t * 0.17, Math.cos(T * 0.9 + i) * 0.01 * t);
+      p.position.set(Math.sin(T * 1.3 + i * 2) * 0.014 * t, COASTER + 0.105 + t * 0.17, Math.cos(T * 0.9 + i) * 0.01 * t);
       p.scale.setScalar(0.035 + t * 0.07);
       m.steam[i].opacity = Math.sin(t * Math.PI) * 0.2 * Math.min(1, s.level * 3);
     });
   });
 
-  const label = () => (st.current.level > 0.05 ? "COFFEE · SIP" : "COFFEE · ONE MORE");
+  const label = () => (st.current.level > 0.05 ? "LATTE · SIP" : "LATTE · ONE MORE");
   const act = () => {
     const s = st.current;
     s.level = s.level > 0.05 ? Math.max(0, s.level - 0.26) : 1;
@@ -57,11 +117,13 @@ export function Mug() {
 
   return (
     <group position={MUG} {...clickable(label, act)}>
-      <mesh position={[0, 0.0475, 0]} castShadow receiveShadow material={m.glaze}><cylinderGeometry args={[0.041, 0.037, 0.095, 32, 1, true]} /></mesh>
-      <mesh position={[0, 0.003, 0]} castShadow material={m.glaze}><cylinderGeometry args={[0.037, 0.037, 0.006, 32]} /></mesh>
-      <mesh position={[0.045, 0.05, 0]} castShadow material={m.glaze}><torusGeometry args={[0.024, 0.006, 8, 20, Math.PI]} /></mesh>
-      <group ref={liquid} position={[0, 0.006, 0]}>
-        <mesh position={[0, 0.04, 0]} material={m.coffee}><cylinderGeometry args={[0.038, 0.036, 0.08, 28]} /></mesh>
+      <mesh position={[0, COASTER / 2, 0]} castShadow receiveShadow material={m.walnut}><cylinderGeometry args={[0.056, 0.057, COASTER, 40]} /></mesh>
+      <group position={[0, COASTER, 0]}>
+        <group ref={liquid} position={[0, FLOOR, 0]} scale={[1, 1, 1]}>
+          <mesh geometry={g.latte} scale={[1, BRIM - FLOOR, 1]} material={m.latte} />
+          <mesh position={[0, BRIM - FLOOR, 0]} rotation-x={-Math.PI / 2} material={m.foam}><circleGeometry args={[0.0351, 40]} /></mesh>
+        </group>
+        <mesh geometry={g.cup} castShadow material={m.glass} renderOrder={2} />
       </group>
       {m.steam.map((s, i) => <sprite key={i} ref={(o) => { puffs.current[i] = o; }} material={s} />)}
     </group>
