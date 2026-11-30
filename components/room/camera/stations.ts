@@ -23,7 +23,9 @@ export const STATIONS: Record<Page, StationDef> = {
   home: { dir: [0, 0, 1], fit: 1, spread: Math.PI, card: false },
   // the iMac, close enough to read its terminal, the keyboard just in the picture
   about: { dir: [0, 0.2, 1], fit: 1.08, spread: 0.32, card: true },
-  online: { dir: [-0.2, 0.36, 1], fit: 1.15, spread: 0.32, card: true },
+  // the phone itself (Phone registers it without its stand), face on and close enough to read. It leans back on its
+  // stand, so its box is deeper than its face: under 1 to fill the height
+  online: { dir: [-0.2, 0.36, 1], fit: 0.84, spread: 0.32, card: true },
   work: { dir: [1, 0.06, 0.06], fit: 1.04, spread: 0.3, card: true },
   // close in on the books: Bookshelf registers its frame (not the globe and the plant on top), less the plinth and the
   // top board, and the rows run right up to the bars. Seen a little from the front, as you'd walk up to it. On a short

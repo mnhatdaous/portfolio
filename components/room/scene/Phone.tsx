@@ -254,9 +254,24 @@ function drawChat(ctx: CanvasRenderingContext2D, shown: number, dots: number): H
  * depth sensor on the right */
 const LENSES: [number, number][] = [[-0.0093, 0.0093], [-0.0093, -0.0093], [0.0087, 0]];
 
+/** where on the screen the conversation runs, in its pixels: from the first message to the last */
+const TALK = { top: 300, bottom: 950 };
+
 export default function Phone() {
+  // the Online page frames the phone itself, not its stand, so the screen comes up close enough to read; on a short
+  // screen, just the conversation on it
   const ref = useRef<THREE.Group>(null);
-  useEffect(() => { registerStation("online", ref.current); return () => registerStation("online", null); }, []);
+  useEffect(() => {
+    const part = () => {
+      const o = ref.current;
+      if (!o) return null;
+      o.updateWorldMatrix(true, false);
+      const y = (px: number) => SCREEN.h / 2 - (px / PH) * SCREEN.h;
+      return new THREE.Box3(new THREE.Vector3(-SCREEN.w / 2, y(TALK.bottom), -P.t / 2), new THREE.Vector3(SCREEN.w / 2, y(TALK.top), P.t / 2)).applyMatrix4(o.matrixWorld);
+    };
+    registerStation("online", ref.current, part);
+    return () => registerStation("online", null);
+  }, []);
   const screen = useMemo(() => canvasTexture(PW, PH), []);
   const m = useMemo(() => {
     const scr = new THREE.MeshBasicMaterial({ map: screen.texture });
@@ -311,12 +326,12 @@ export default function Phone() {
 
   const camX = P.w / 2 - 0.0036 - 0.0189, camY = P.h / 2 - 0.0036 - 0.0189;
   return (
-    <group ref={ref} position={[0.6, DESK_Y, -2.0]} rotation-y={-0.22} {...clickable("IPHONE · ONLINE", () => useRoom.getState().go("online"))}>
+    <group position={[0.6, DESK_Y, -2.0]} rotation-y={-0.22} {...clickable("IPHONE · ONLINE", () => useRoom.getState().go("online"))}>
       {/* a folding stand */}
       <mesh position={[0, 0.004, 0.005]} castShadow receiveShadow material={m.stand}><primitive object={soft(0.07, 0.008, 0.08)} attach="geometry" /></mesh>
       <mesh position={[0, 0.045, -0.025]} rotation-x={-0.35} castShadow material={m.stand}><primitive object={soft(0.06, 0.09, 0.006)} attach="geometry" /></mesh>
       <mesh position={[0, 0.014, 0.03]} castShadow material={m.stand}><primitive object={soft(0.07, 0.012, 0.01)} attach="geometry" /></mesh>
-      <group position={[0, 0.085, -0.006]} rotation-x={-0.36}>
+      <group ref={ref} position={[0, 0.085, -0.006]} rotation-x={-0.36}>
         <mesh geometry={geo.body} castShadow material={m.titanium} />
         <mesh geometry={geo.front} position={[0, 0, P.t / 2 + 0.00005]} material={m.glass} />
         <mesh geometry={geo.screen} position={[0, 0, P.t / 2 + 0.0001]} material={m.screen} onClick={onScreen} />
