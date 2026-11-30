@@ -21,7 +21,8 @@ export type StationDef = {
 export const STATIONS: Record<Page, StationDef> = {
   // the middle of the room, free to turn all the way round (see homeFrame in CameraRig)
   home: { dir: [0, 0, 1], fit: 1, spread: Math.PI, card: false },
-  about: { dir: [0, 0.2, 1], fit: 1.22, spread: 0.32, card: true },
+  // the iMac, close enough to read its terminal, the keyboard just in the picture
+  about: { dir: [0, 0.2, 1], fit: 1.08, spread: 0.32, card: true },
   online: { dir: [-0.2, 0.36, 1], fit: 1.15, spread: 0.32, card: true },
   work: { dir: [1, 0.06, 0.06], fit: 1.04, spread: 0.3, card: true },
   // close in on the books: Bookshelf registers its frame (not the globe and the plant on top), less the plinth and the

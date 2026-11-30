@@ -13,7 +13,7 @@ night there are stars, a moon, and the town's windows lit across the lake until 
 follows the calendar: blossom in spring, deep green in summer, the maples turning in autumn, snow in winter, with
 falling leaves, petals, snow or, on summer nights, fireflies.
 
-The site is the room: the computer is **About**, the cork board is **Work**, the bookshelf is **Stack** and the phone
+The site is the room: the iMac is **About**, the cork board is **Work**, the bookshelf is **Stack** and the iPhone
 is **Online**. From the middle of the room you can turn all the way round; click one of them and the camera flies to it
 and an info card opens beside it. The same content is also a plain page (the **LO-FI** button) for search engines,
 screen readers and slow GPUs.
