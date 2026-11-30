@@ -12,9 +12,10 @@ import { canvasTexture, FONT, fontsReady, rng, roundRect } from "../lib/textures
 import { useRoom } from "../store";
 import { DESK_Y } from "./Desk";
 
-// The computer is an iMac, the 24-inch one in silver: the screen in its white border behind one sheet of glass, the
-// aluminium chin under it, a body 11.5 mm thin, on a stand bent from a single plate. In front of it on the leather mat,
-// a Magic Keyboard and a Magic Mouse. Away from About the screen is locked; at About a terminal types out who I am.
+// The computer is an iMac in silver, shaped like the 24-inch one but bigger: the screen in its white border behind one
+// sheet of glass, the aluminium chin under it, a thin body, on a stand bent from a single plate. In front of it on the
+// leather mat, a Magic Keyboard and a Magic Mouse. Away from About the screen is locked; at About a terminal types out
+// who I am.
 
 const SW = 1024, SH = 576; // the screen's pixels, 16:9
 const TZ = profile.timeZone;
@@ -267,6 +268,9 @@ function drawKeys(ctx: CanvasRenderingContext2D, w: number) {
   });
 }
 
+/** the iMac is drawn at the 24-inch one's size and shown 1.4 times as big: a screen of about 33 inches, the size of
+ * the monitor it replaced */
+const IMAC_SCALE = 1.4;
 // the iMac, in metres: the body, its corners and its rim, the chin, the screen, and where it sits on its stand
 const IW = 0.547, IH = 0.384, IT = 0.0115, IR = 0.021, EDGE = 0.0028, CHIN = 0.062;
 const SCR_W = 0.5215, SCR_H = 0.2933, SCR_Y = CHIN + (IH - EDGE - CHIN) / 2;
@@ -392,15 +396,17 @@ export default function Computer() {
   const [footBack, footFront] = geo.stand.foot;
   return (
     <group>
-      {/* the iMac on its stand: what the About page frames. The foot sits centred where the old monitor's did. */}
-      <group ref={ref} position={[0, DESK_Y, -2.1 - (footBack + footFront) / 2]} {...props}>
-        <mesh geometry={geo.stand.geo} castShadow receiveShadow material={m.alu} />
-        <group position={[0, ATTACH, geo.stand.backZ]} rotation-x={-0.035}>
-          <group position={[0, LIFT - ATTACH, 0]}>
-            <mesh geometry={geo.body} castShadow receiveShadow material={m.alu} />
-            <mesh geometry={geo.glass} position={[0, CHIN + (IH - EDGE - CHIN) / 2, IT + 0.0002]} material={m.bezel} />
-            <mesh position={[0, SCR_Y, IT + 0.0004]} material={m.black}><planeGeometry args={[SCR_W + 0.0026, SCR_H + 0.0026]} /></mesh>
-            <mesh position={[0, SCR_Y, IT + 0.0006]} material={m.screen}><planeGeometry args={[SCR_W, SCR_H]} /></mesh>
+      {/* the iMac on its stand, its foot centred on the desk: what the About page frames */}
+      <group ref={ref} position={[0, DESK_Y, -2.1]} scale={IMAC_SCALE} {...props}>
+        <group position={[0, 0, -(footBack + footFront) / 2]}>
+          <mesh geometry={geo.stand.geo} castShadow receiveShadow material={m.alu} />
+          <group position={[0, ATTACH, geo.stand.backZ]} rotation-x={-0.035}>
+            <group position={[0, LIFT - ATTACH, 0]}>
+              <mesh geometry={geo.body} castShadow receiveShadow material={m.alu} />
+              <mesh geometry={geo.glass} position={[0, CHIN + (IH - EDGE - CHIN) / 2, IT + 0.0002]} material={m.bezel} />
+              <mesh position={[0, SCR_Y, IT + 0.0004]} material={m.black}><planeGeometry args={[SCR_W + 0.0026, SCR_H + 0.0026]} /></mesh>
+              <mesh position={[0, SCR_Y, IT + 0.0006]} material={m.screen}><planeGeometry args={[SCR_W, SCR_H]} /></mesh>
+            </group>
           </group>
         </group>
       </group>
