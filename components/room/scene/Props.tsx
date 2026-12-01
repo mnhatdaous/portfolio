@@ -1,6 +1,6 @@
 "use client";
 import { useFrame } from "@react-three/fiber";
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { ParametricGeometry } from "three/addons/geometries/ParametricGeometry.js";
@@ -20,17 +20,60 @@ import { HANG } from "./Room";
 // it, a latte: espresso at the bottom, milk over it, foam on top with a heart poured in it. It stands on a walnut
 // coaster. A click takes a sip; when it's gone, another.
 const MUG = new THREE.Vector3(0.84, DESK_Y, -1.86);
-/** the glass's profile, from the middle of its base out, up the outside, over the rim and down the inner wall to the
- * middle of the inner floor, which floats 17 mm above the base */
-const CUP: [number, number][] = [
-  [0, 0], [0.03, 0], [0.036, 0.0015], [0.0392, 0.006], [0.0402, 0.03], [0.0408, 0.096],
-  [0.0402, 0.0985], [0.0384, 0.0993], [0.0366, 0.0982], [0.0358, 0.095],
-  [0.0352, 0.04], [0.0343, 0.026], [0.031, 0.0195], [0.02, 0.0172], [0, 0.017],
+// Surfaces that touch, or nearly, flicker through each other from across the room, where the depth buffer can't tell
+// them apart: so the glass stands a hair above the coaster and the latte keeps a little inside the glass.
+/** the glass's outside, from the middle of its base out, up and over the rim. The base is a little hollow, as glass
+ * is, and its rim stands 0.3 mm above the coaster. */
+const OUTER: [number, number][] = [
+  [0, 0.0015], [0.03, 0.0003], [0.036, 0.0016], [0.0392, 0.006], [0.0402, 0.03], [0.0408, 0.096],
+  [0.0402, 0.0985], [0.0384, 0.0993],
 ];
-const FLOOR = 0.0172, BRIM = 0.084, COASTER = 0.006;
-/** the latte's shape, its floor following the glass's and its sides just inside the inner wall, one unit tall */
-const LATTE: [number, number][] = [[0, 0], [0.02, 0.0004], [0.0306, 0.0035], [0.0338, 0.012], [0.0347, 0.35], [0.0351, 1]];
+/** its inside, from the rim down the inner wall to the middle of the inner floor, which floats 17 mm above the base */
+const INNER: [number, number][] = [
+  [0.0366, 0.0982], [0.0358, 0.095], [0.0352, 0.04], [0.0343, 0.026], [0.031, 0.0195], [0.02, 0.0172], [0, 0.017],
+];
+const CUP = [...OUTER, ...INNER];
+const COASTER = 0.006;
+/** how far inside the glass the latte keeps */
+const GAP = 0.0006;
+/** the inside of the glass moved GAP into the cup, from the middle of the floor up: the latte's floor and side */
+const HUG: [number, number][] = [...INNER].reverse().map(([r, y], i, up) => {
+  const a = up[Math.max(0, i - 1)], b = up[Math.min(up.length - 1, i + 1)];
+  const dr = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dr, dy) || 1;
+  return [Math.max(0, r - (dy / len) * GAP), y + (dr / len) * GAP];
+});
+/** the bottom of the latte, and its surface when the cup is full */
+const BOTTOM = HUG[0][1], BRIM = 0.084;
+const surface = (level: number) => BOTTOM + level * (BRIM - BOTTOM);
 const LAYERS = [new THREE.Color("#33190d"), new THREE.Color("#6b3d22"), new THREE.Color("#a8754b"), new THREE.Color("#d9bb93")];
+const RIM_SEGMENTS = 40;
+
+/** the latte with its surface at height `top`: up the inside of the glass to there, a ring every 3 mm so it can
+ * shade by height, espresso at the bottom, milk over it, and the foam's edge just under the surface. Returns the
+ * surface's radius too, for the foam. */
+function latteGeometry(top: number) {
+  const pts = [new THREE.Vector2(HUG[0][0], HUG[0][1])];
+  for (let i = 1; i < HUG.length; i++) {
+    const [r0, y0] = HUG[i - 1], [r1, y1] = HUG[i], to = Math.max(y0, Math.min(y1, top));
+    const steps = Math.max(1, Math.ceil((to - y0) / 0.003));
+    for (let k = 1; k <= steps; k++) {
+      const y = y0 + ((to - y0) * k) / steps;
+      pts.push(new THREE.Vector2(r0 + ((r1 - r0) * (y - y0)) / (y1 - y0), y));
+    }
+    if (y1 >= top) break;
+  }
+  const geo = new THREE.LatheGeometry(pts, RIM_SEGMENTS);
+  const n = pts.length, colors = new Float32Array((RIM_SEGMENTS + 1) * n * 3), c = new THREE.Color();
+  const { smoothstep } = THREE.MathUtils;
+  pts.forEach((p, j) => {
+    const f = (p.y - BOTTOM) / (BRIM - BOTTOM);
+    c.copy(LAYERS[0]).lerp(LAYERS[1], smoothstep(f, 0.12, 0.32)).lerp(LAYERS[2], smoothstep(f, 0.3, 0.52))
+      .lerp(LAYERS[3], smoothstep(p.y, top - 0.0065, top - 0.0005));
+    for (let i = 0; i <= RIM_SEGMENTS; i++) c.toArray(colors, (i * n + j) * 3);
+  });
+  geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  return { geo, radius: pts[n - 1].x };
+}
 
 /** the foam on top: cream, browner at the edge where the espresso shows, and a heart poured in the middle */
 function foamTexture() {
@@ -61,7 +104,11 @@ function foamTexture() {
 
 export function Mug() {
   const st = useRef({ level: 1 });
-  const liquid = useRef<THREE.Group>(null);
+  // the latte is shaped afresh as its level falls, so its floor keeps to the glass's at every level
+  const latte = useRef<THREE.Mesh>(null);
+  const foam = useRef<THREE.Mesh>(null);
+  const full = useMemo(() => ({ top: surface(1), ...latteGeometry(surface(1)) }), []);
+  const lv = useRef({ level: 1, top: full.top });
   const puffs = useRef<(THREE.Sprite | null)[]>([]);
   const m = useMemo(() => {
     const wisp = canvasTexture(64, 64, (ctx, w, h) => {
@@ -80,25 +127,23 @@ export function Mug() {
       steam: Array.from({ length: 4 }, () => new THREE.SpriteMaterial({ map: wisp, transparent: true, depthWrite: false, opacity: 0 })),
     };
   }, []);
-  const g = useMemo(() => {
-    const cup = new THREE.LatheGeometry(CUP.map(([r, y]) => new THREE.Vector2(r, y)), 48);
-    const latte = new THREE.LatheGeometry(LATTE.map(([r, y]) => new THREE.Vector2(r, y)), 40);
-    // its layers by height: espresso, then milk, then the foam's edge
-    const p = latte.attributes.position, c = new Float32Array(p.count * 3), col = new THREE.Color();
-    for (let i = 0; i < p.count; i++) {
-      const y = p.getY(i), k = THREE.MathUtils.smoothstep(y, 0.3, 0.52), f = THREE.MathUtils.smoothstep(y, 0.84, 0.97);
-      col.copy(LAYERS[0]).lerp(LAYERS[1], THREE.MathUtils.smoothstep(y, 0.12, 0.32)).lerp(LAYERS[2], k).lerp(LAYERS[3], f);
-      col.toArray(c, i * 3);
-    }
-    latte.setAttribute("color", new THREE.BufferAttribute(c, 3));
-    return { cup, latte };
-  }, []);
+  const cup = useMemo(() => new THREE.LatheGeometry(CUP.map(([r, y]) => new THREE.Vector2(r, y)), 48), []);
+  useEffect(() => () => { latte.current?.geometry.dispose(); }, []);
 
   useFrame(({ clock }, dt) => {
-    const T = clock.elapsedTime, s = st.current;
+    const T = clock.elapsedTime, s = st.current, L = lv.current;
     m.glass.envMapIntensity = 1.6 * glowK();
     m.walnut.envMapIntensity = 0.4 * glowK();
-    if (liquid.current) liquid.current.scale.y += (Math.max(0.03, s.level) - liquid.current.scale.y) * Math.min(1, dt * 3);
+    L.level += (Math.max(0.03, s.level) - L.level) * Math.min(1, dt * 3);
+    const top = surface(L.level);
+    if (Math.abs(top - L.top) > 0.00005 && latte.current && foam.current) {
+      L.top = top;
+      const { geo, radius } = latteGeometry(top);
+      latte.current.geometry.dispose();
+      latte.current.geometry = geo;
+      foam.current.position.y = top;
+      foam.current.scale.set(radius, radius, 1);
+    }
     // wisps rise, widen and fade, one after another; fewer as the cup empties
     puffs.current.forEach((p, i) => {
       if (!p) return;
@@ -119,11 +164,11 @@ export function Mug() {
     <group position={MUG} {...clickable(label, act)}>
       <mesh position={[0, COASTER / 2, 0]} castShadow receiveShadow material={m.walnut}><cylinderGeometry args={[0.056, 0.057, COASTER, 40]} /></mesh>
       <group position={[0, COASTER, 0]}>
-        <group ref={liquid} position={[0, FLOOR, 0]} scale={[1, 1, 1]}>
-          <mesh geometry={g.latte} scale={[1, BRIM - FLOOR, 1]} material={m.latte} />
-          <mesh position={[0, BRIM - FLOOR, 0]} rotation-x={-Math.PI / 2} material={m.foam}><circleGeometry args={[0.0351, 40]} /></mesh>
-        </group>
-        <mesh geometry={g.cup} castShadow material={m.glass} renderOrder={2} />
+        <mesh ref={latte} geometry={full.geo} material={m.latte} />
+        <mesh ref={foam} position={[0, full.top, 0]} scale={[full.radius, full.radius, 1]} rotation-x={-Math.PI / 2} material={m.foam}>
+          <circleGeometry args={[1, RIM_SEGMENTS]} />
+        </mesh>
+        <mesh geometry={cup} castShadow material={m.glass} renderOrder={2} />
       </group>
       {m.steam.map((s, i) => <sprite key={i} ref={(o) => { puffs.current[i] = o; }} material={s} />)}
     </group>

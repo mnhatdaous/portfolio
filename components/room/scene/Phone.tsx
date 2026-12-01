@@ -274,13 +274,17 @@ export default function Phone() {
   }, []);
   const screen = useMemo(() => canvasTexture(PW, PH), []);
   const m = useMemo(() => {
-    const scr = new THREE.MeshBasicMaterial({ map: screen.texture });
+    // the glass lies on the body and the screen on the glass, a fraction of a millimetre apart: from across the room
+    // the depth buffer can't tell layers that close apart and they flicker through each other, so each is also drawn
+    // a little nearer than it is (the screen most)
+    const scr = new THREE.MeshBasicMaterial({ map: screen.texture, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 });
     scr.color.setScalar(1.1);
     const env = roomGlow();
+    const layer = { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 };
     return {
       titanium: new THREE.MeshStandardMaterial({ color: "#b8b3aa", roughness: 0.3, metalness: 0.8, envMap: env }),
-      back: new THREE.MeshStandardMaterial({ color: "#c3beb5", roughness: 0.62, metalness: 0.15, envMap: env }),
-      glass: new THREE.MeshPhysicalMaterial({ color: "#050506", roughness: 0.08, clearcoat: 1, clearcoatRoughness: 0.03, envMap: env }),
+      back: new THREE.MeshStandardMaterial({ color: "#c3beb5", roughness: 0.62, metalness: 0.15, envMap: env, ...layer }),
+      glass: new THREE.MeshPhysicalMaterial({ color: "#050506", roughness: 0.08, clearcoat: 1, clearcoatRoughness: 0.03, envMap: env, ...layer }),
       lens: new THREE.MeshPhysicalMaterial({ color: "#0b0d14", roughness: 0.05, clearcoat: 1, envMap: env }),
       flash: new THREE.MeshStandardMaterial({ color: "#efe6cf", roughness: 0.4 }),
       stand: new THREE.MeshStandardMaterial({ color: "#cfd1d4", roughness: 0.35, metalness: 0.6, envMap: env }),
@@ -333,9 +337,9 @@ export default function Phone() {
       <mesh position={[0, 0.014, 0.03]} castShadow material={m.stand}><primitive object={soft(0.07, 0.012, 0.01)} attach="geometry" /></mesh>
       <group ref={ref} position={[0, 0.085, -0.006]} rotation-x={-0.36}>
         <mesh geometry={geo.body} castShadow material={m.titanium} />
-        <mesh geometry={geo.front} position={[0, 0, P.t / 2 + 0.00005]} material={m.glass} />
-        <mesh geometry={geo.screen} position={[0, 0, P.t / 2 + 0.0001]} material={m.screen} onClick={onScreen} />
-        <mesh geometry={geo.back} position={[0, 0, -P.t / 2 - 0.00005]} rotation-y={Math.PI} material={m.back} />
+        <mesh geometry={geo.front} position={[0, 0, P.t / 2 + 0.0002]} material={m.glass} />
+        <mesh geometry={geo.screen} position={[0, 0, P.t / 2 + 0.0004]} material={m.screen} onClick={onScreen} />
+        <mesh geometry={geo.back} position={[0, 0, -P.t / 2 - 0.0002]} rotation-y={Math.PI} material={m.back} />
         {/* the buttons: Action and the volume on the left, the side button and Camera Control on the right */}
         {[[-1, 0.043, 0.0068], [-1, 0.026, 0.0105], [-1, 0.012, 0.0105], [1, 0.03, 0.0165], [1, -0.022, 0.0115]].map(([s, y, len], i) => (
           <mesh key={i} position={[s * (P.w / 2 + 0.0002), y, 0]} material={m.titanium}><boxGeometry args={[0.0008, len, 0.0026]} /></mesh>
