@@ -180,6 +180,14 @@ html.room, html.room body { height: 100%; overflow: hidden; overscroll-behavior:
 .gate.gone { opacity: 0; visibility: hidden; pointer-events: none; }
 .gate-box { max-width: 420px; }
 .gate .when { font-family: var(--mono); font-size: 12px; letter-spacing: 0.16em; color: var(--muted); text-transform: uppercase; }
+/* Sài Gòn's weather, once it has come in: fades in, and links to where it's from */
+.gate .when .wx { animation: wx-in 0.6s ease both; }
+.gate .when .wx a { color: inherit; text-decoration: none; white-space: nowrap; }
+/* tighter on a phone, so even "heavy showers" stays on the one line */
+@media (max-width: 420px) { .gate .when { letter-spacing: 0.08em; } }
+@media (max-width: 340px) { .gate .when { font-size: 11px; letter-spacing: 0.04em; } }
+.gate .when .wx a:hover { text-decoration: underline; text-underline-offset: 3px; }
+@keyframes wx-in { from { opacity: 0; } }
 .gate h1 { font-size: clamp(30px, 6vw, 44px); margin: 10px 0 6px; font-weight: 800; letter-spacing: -0.01em; }
 .gate p { margin: 0 0 22px; color: #4a5058; }
 .phin { width: 54px; height: 70px; margin: 0 auto 18px; position: relative; }
@@ -218,5 +226,5 @@ html.room, html.room body { height: 100%; overflow: hidden; overscroll-behavior:
 
 @media (prefers-reduced-motion: reduce) {
   .card, .gate, #room canvas { transition: none; }
-  .enter, .phin .drop { animation: none; }
+  .enter, .phin .drop, .gate .when .wx { animation: none; }
 }

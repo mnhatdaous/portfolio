@@ -12,7 +12,9 @@ The day is the real one in Sài Gòn: the sun comes up on the right, crosses in 
 left; at sunset the lamps come on (the pendant, the desk lamp and the reading lamp, each also a click to switch), and at
 night there are stars, a moon, and the town's windows lit across the lake until its people go to bed. The season
 follows the calendar: blossom in spring, deep green in summer, the maples turning in autumn, snow in winter, with
-falling leaves, petals, snow or, on summer nights, fireflies.
+falling leaves, petals, snow or, on summer nights, fireflies. The welcome line gives Sài Gòn's real weather as well as
+its time (from [Open-Meteo](https://open-meteo.com/), data under CC BY 4.0); the view keeps to the season whatever the
+weather in town.
 
 The site is the room: the iMac is **About**, the cork board is **Work**, the bookshelf is **Stack** and the iPhone
 is **Online**. From the middle of the room you can turn all the way round; click one of them and the camera flies to it
@@ -110,6 +112,7 @@ which reads as far away.
 | `components/room/hud/Music.tsx` | the music's button in the bottom bar, and its `<audio>` element |
 | `components/room/scene/` | the room and its glass roof, the desk and its things, the cat, the board, the bookshelf, the wall calendar (a picture of the lake for every month), the paintings and the record player, the view outside |
 | `components/room/lib/sky.ts` | the room's clock and season, the sun and the moon, and the colours of the hour |
+| `components/room/lib/weather.ts` | Sài Gòn's weather now, for the welcome line: one call to Open-Meteo a visit, kept for 15 minutes, left out if it fails |
 | `components/room/lib/audio.ts` | wind in the trees, birds, the lake, the cat's purr and meow, the needle on the record, a shaken tree's rustle and the birds it flushes, all made with Web Audio |
 | `components/room/lib/music.ts` | the music: starts on ENTER with sound on, fades with the sound switch, paused by its button or the record player |
 

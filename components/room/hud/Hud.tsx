@@ -4,6 +4,7 @@ import { allSkills, jobs, liveLinks, profile, skillGroups, usedAt, type Job } fr
 import { STATIONS } from "../camera/stations";
 import { sound } from "../lib/audio";
 import { music } from "../lib/music";
+import { useSaigonWeather } from "../lib/weather";
 import { layout, MENU, narrow, useRoom, type Page } from "../store";
 import Music from "./Music";
 import Zoom, { ZoomHint } from "./Zoom";
@@ -172,6 +173,7 @@ function Gate() {
   const on = useRoom((s) => s.sound);
   const setSound = useRoom((s) => s.setSound);
   const time = useClock();
+  const weather = useSaigonWeather();
   const [pct, setPct] = useState(0);
   useEffect(() => {
     // fills toward 90% while the room loads, then to 100% once it has drawn
@@ -197,7 +199,17 @@ function Gate() {
   return (
     <div className={`gate${entered ? " gone" : ""}`} aria-hidden={entered} inert={entered}>
       <div className="gate-box">
-        <div className="when">Sài Gòn · {time} · sunny</div>
+        <div className="when">
+          Sài Gòn · {time}
+          {weather && (
+            <span className="wx">
+              {" · "}
+              <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer" title="Weather data by Open-Meteo.com">
+                {weather.word} · {weather.temp}°C
+              </a>
+            </span>
+          )}
+        </div>
         <h1>{profile.name}</h1>
         <p>{profile.role}. Come in, mind the cat.</p>
         <div className="phin" aria-hidden="true">
