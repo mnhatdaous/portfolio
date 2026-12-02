@@ -13,7 +13,7 @@ import { useRoom } from "../store";
 import { DESK_Y } from "./Desk";
 import { HANG } from "./Room";
 
-// The things that only do something small when clicked, and the plants. They're what make the room feel lived in.
+// The small things that make the room feel lived in: the latte, the pendant, the reading corner, the pothos, the dust.
 
 // ---------------------------------------------------------------- a latte in a double-walled glass, steaming
 // A cup of two glass walls with air between them and no handle; the coffee seems to float inside the outer glass. In

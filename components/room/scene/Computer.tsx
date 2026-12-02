@@ -268,8 +268,7 @@ function drawKeys(ctx: CanvasRenderingContext2D, w: number) {
   });
 }
 
-/** the iMac is drawn at the 24-inch one's size and shown 1.4 times as big: a screen of about 33 inches, the size of
- * the monitor it replaced */
+/** the iMac is drawn at the 24-inch one's size and shown 1.4 times as big: a screen of about 33 inches */
 const IMAC_SCALE = 1.4;
 // the iMac, in metres: the body, its corners and its rim, the chin, the screen, and where it sits on its stand
 const IW = 0.547, IH = 0.384, IT = 0.0115, IR = 0.021, EDGE = 0.0028, CHIN = 0.062;

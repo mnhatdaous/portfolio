@@ -203,7 +203,7 @@ export const links: Link[] = [
 export const liveLinks = () => links.filter((l) => l.href);
 
 /** the room's music: an hour-long chill mix served with the site (public/audio), looping. It starts when a visitor
- * comes in with sound on, and the bottom bar's button pauses and resumes it. `src` is relative to the page. */
+ * comes in with sound on; the record player and the bottom bar's button stop and start it. `src` is page-relative. */
 export const song: { title: string; artist?: string; src: string } = {
   title: "Chill mix",
   src: "./audio/chill.m4a",

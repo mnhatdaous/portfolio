@@ -69,9 +69,9 @@ export default function Experience() {
       </Canvas>
       <h1 className="sr">{profile.name}, {profile.role}</h1>
       <p className="sr">
-        A sunny study on a hill above a lake, windows across the front of the room and a cat asleep on the desk. The
-        computer opens About, the cork board Work, the bookshelf Stack and the phone Online. A plain version of this page
-        is linked at the bottom.
+        A study on a hill above a lake, on Sài Gòn time, with windows across the front of the room and a cat asleep on
+        the desk. The computer opens About, the cork board Work, the bookshelf Stack and the phone Online. A plain
+        version of this page is linked at the bottom.
       </p>
       <Hud />
     </div>

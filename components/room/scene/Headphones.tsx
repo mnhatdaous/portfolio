@@ -7,7 +7,7 @@ import { clickable } from "../lib/interact";
 import { canvasTexture, rng } from "../lib/textures";
 import { DESK_Y } from "./Desk";
 
-// Over-ear headphones in silver, hung on a stand beside the monitor: a black steel strap rising from a faceted block of
+// Over-ear headphones in silver, hung on a stand beside the iMac: a black steel strap rising from a faceted block of
 // oak and bent forward at the top. Two rounded aluminium cups with knit cushions hang from telescoping steel arms; a
 // steel band arches over a knit canopy, and the canopy rests on the stand. A click sets them swinging a little (the
 // music is the record player's).

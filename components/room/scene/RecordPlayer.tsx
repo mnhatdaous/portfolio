@@ -11,10 +11,10 @@ import { soft } from "../lib/shapes";
 import { canvasTexture, FONT, rng } from "../lib/textures";
 import { ROOM } from "./Room";
 
-// A record player on a black steel stand by the back wall, where the guitar stood: a frame of thin square tubes crossed
-// on its sides, a smoked glass top, an open wire shelf, and a row of records standing below it, the front one turned to
-// show its sleeve. On the glass, a black turntable with its clear lid propped open. A click on any of it plays the
-// music or stops it: the arm swings over and sets down, the record turns, and stopping, the arm lifts and goes home.
+// A record player on a black steel stand by the back wall: a frame of thin square tubes crossed on its sides, a smoked
+// glass top, an open wire shelf, and a row of records standing below it, the front one turned to show its sleeve. On
+// the glass, a black turntable with its clear lid propped open. A click on any of it plays the music or stops it: the
+// arm swings over and sets down, the record turns, and stopping, the arm lifts and goes home.
 // Its own coordinates: x across (to the right as you face it), y up, z out of its front.
 
 const W = 0.52, D = 0.38, H = 0.62, T = 0.012;

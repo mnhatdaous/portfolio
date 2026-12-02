@@ -7,7 +7,7 @@ import { sound } from "../lib/audio";
 import { clickable } from "../lib/interact";
 import { rng } from "../lib/textures";
 
-// The green in the room: an olive tree, a fiddle-leaf fig, a monstera and a rubber plant. Trunks and branches are
+// The big plants in the room: an olive tree, a fiddle-leaf fig, a monstera and a rubber plant. Trunks and branches are
 // tapered tubes along curves; leaves are instanced, so there can be a lot of them. A click shakes any of them: it sways
 // about the top of its soil, settles, and its leaves rustle.
 
