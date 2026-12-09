@@ -15,7 +15,7 @@ import CorkBoard from "./CorkBoard";
 import Desk from "./Desk";
 import Outside from "./Outside";
 import Phone from "./Phone";
-import { FiddleLeafFig, Monstera, OliveTree, RubberPlant } from "./Plants";
+import { FiddleLeafFig, IvyShelf, Monstera, OliveTree, RecordMonstera, RubberPlant } from "./Plants";
 import { Calendar } from "./Calendar";
 import { DustMotes, Mug, PendantLamp, ReadingCorner } from "./Props";
 import { DeskLamp } from "./DeskLamp";
@@ -131,6 +131,8 @@ export default function Scene() {
       <Calendar />
       <Paintings />
       <RecordPlayer />
+      <RecordMonstera />
+      <IvyShelf />
       <Bookshelf />
       <ReadingCorner />
       <DustMotes />

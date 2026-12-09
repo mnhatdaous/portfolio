@@ -621,7 +621,7 @@ const THEMES: Theme[] = [
     front: (c, w, h, r) => { snowman(c, w * 0.62, bank(w * 0.62, w, h) + 34); flakes(c, w, h, r, 80); },
   },
   {
-    accent: "#e63946", caption: "Chúc mừng năm mới!",
+    accent: "#e63946", caption: "Happy Lunar New Year!",
     sky: ["#ffc9b5", "#fff3e6"], far: "#f0a99a", lake: ["#ffd9c9", "#f5b7a1"], shore: "#a8d08d",
     firs: "#3f7d4e", right: ["#f6c445", "#f28482"],
     front: (c, w) => { blossom(c); lantern(c, w - 120, 185, 1); lantern(c, w - 236, 120, 0.72); },
@@ -686,7 +686,7 @@ const THEMES: Theme[] = [
     },
   },
   {
-    accent: "#f4a259", caption: "Trung Thu vui vẻ!", night: true,
+    accent: "#f4a259", caption: "Happy Mid-Autumn!", night: true,
     sky: ["#16204a", "#3c3f8a"], far: "#262f63", lake: ["#26346c", "#141d45"], shore: "#1f2d52",
     firs: "#16233f", right: ["#1d3550", "#223b5c"],
     back: (c, w, h, r) => { stars(c, w, h, r, 80); moon(c, w * 0.7, 128, 66); },
@@ -765,7 +765,7 @@ function drawPage(ctx: Ctx, offset: number) {
   ctx.fill();
   ctx.textAlign = "center";
   ctx.font = `700 32px ${FONT.mono()}`;
-  ["T2", "T3", "T4", "T5", "T6", "T7", "CN"].forEach((d, i) => {
+  ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"].forEach((d, i) => {
     ctx.fillStyle = i === 6 ? SUN_RED : i === 5 ? SAT_BLUE : INK;
     ctx.fillText(d, L + colW * (i + 0.5), 952);
   });

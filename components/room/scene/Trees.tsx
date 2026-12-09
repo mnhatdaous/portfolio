@@ -1,19 +1,15 @@
 "use client";
-import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo } from "react";
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { sound } from "../lib/audio";
 import { SKY, U, type Season } from "../lib/sky";
 import { canvasTexture, rng } from "../lib/textures";
-import { POINT_SCALE, TIME, groundY } from "./view";
+import { TIME, groundY } from "./view";
 
 // The trees on the hillside: spruces and maples. A spruce is a trunk with tiers of drooping branches, each branch a
 // card of needles on its twigs, round a darker core; a maple is a trunk forking into limbs, its crown clumps of leaf
 // cards with gaps between them, or in winter bare twigs with snow along them. Leaves and needles are drawn on canvases;
-// the light comes through them when the sun is behind. Any tree you can see through the glass can be shaken (the glass
-// asks pickTree what's under the pointer): it sways hard and settles, its leaves, blossom or snow come down, and now
-// and then birds fly out of it.
+// the light comes through them when the sun is behind.
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 
@@ -118,8 +114,7 @@ function needleTexture(seed: number) {
 }
 
 // ---------------------------------------------------------------- the foliage's material
-/** Lambert with vertex colours (darker deep inside), a leafy speckle, a slow sway, a hard shake when clicked (aShake),
- * snow on what faces up in winter, and the sun's light coming through when it's behind them. With a map, the leaves'
+/** Lambert with vertex colours (darker deep inside), a leafy speckle, a slow sway, snow on what faces up in winter, and the sun's light coming through when it's behind them. With a map, the leaves'
  * shapes are cut out of the cards. */
 function foliage(sway: number, leaf: number, map?: THREE.Texture) {
   const m = new THREE.MeshLambertMaterial({ color: "#ffffff", vertexColors: true, side: THREE.DoubleSide, map: map ?? null, alphaTest: map ? 0.4 : 0 });
@@ -127,13 +122,11 @@ function foliage(sway: number, leaf: number, map?: THREE.Texture) {
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, { uTime: TIME, uSway, uLeafScale, uSnow: U.snow, uSun: { value: SKY.sun }, uSunVis: U.sunVis });
     s.vertexShader = s.vertexShader
-      .replace("#include <common>", "#include <common>\nuniform float uTime, uSway, uLeafScale;\nattribute float aShake;\nvarying vec3 vLeaf, vWPos;\nvarying float vUp;")
+      .replace("#include <common>", "#include <common>\nuniform float uTime, uSway, uLeafScale;\nvarying vec3 vLeaf, vWPos;\nvarying float vUp;")
       .replace("#include <begin_vertex>", /* glsl */ `#include <begin_vertex>
         vec3 ip = instanceMatrix[3].xyz;
         float ph = ip.x * .37 + ip.z * .23;
         transformed += vec3(sin(uTime * 1.3 + ph), 0., cos(uTime * 1.05 + ph * 1.3)) * uSway * (position.y + 1.);
-        // shaken: a fast, hard sway that dies away, more toward the top
-        transformed += vec3(sin(uTime * 17. + ph * 3.), sin(uTime * 23. + ph) * .3, cos(uTime * 13. + ph * 2.)) * aShake * .07 * max(position.y - .12, 0.);
         vLeaf = ip * .21 + position * uLeafScale;
         vUp = normalize((modelMatrix * instanceMatrix * vec4(objectNormal, 0.)).xyz).y;
         vWPos = (modelMatrix * instanceMatrix * vec4(transformed, 1.)).xyz;`);
@@ -347,173 +340,9 @@ function maxHeight(a: number, r: number, ground: number) {
   return EYE_Y - r * Math.tan(0.14) - ground;
 }
 
-// ---------------------------------------------------------------- shaking them
-type Part = { attr: THREE.InstancedBufferAttribute; i: number };
-type Tree = {
-  kind: "fir" | "maple";
-  /** what you'd click: an egg round the crown (or round the whole spruce) */
-  center: THREE.Vector3;
-  radii: THREE.Vector3;
-  h: number;
-  parts: Part[];
-  /** its colour this season, for what falls from it */
-  color: THREE.Color;
-  shake: number;
-};
-const TREES: Tree[] = [];
-const shaking = new Set<Tree>();
-let season: Season = "autumn";
-
-const hitEgg = (ray: THREE.Ray, c: THREE.Vector3, r: THREE.Vector3) => {
-  const o = ray.origin.clone().sub(c).divide(r), d = ray.direction.clone().divide(r);
-  const a = d.dot(d), b = 2 * o.dot(d), cc = o.dot(o) - 1, disc = b * b - 4 * a * cc;
-  if (disc < 0) return Infinity;
-  const t = (-b - Math.sqrt(disc)) / (2 * a);
-  return t > 0 ? t : Infinity;
-};
-
-/** the tree under a ray from the camera, if any: the nearest whose crown it passes through */
-export function pickTree(ray: THREE.Ray): Tree | null {
-  let best: Tree | null = null, bt = Infinity;
-  for (const t of TREES) {
-    const d = hitEgg(ray, t.center, t.radii);
-    if (d < bt) { bt = d; best = t; }
-  }
-  return best;
-}
-
-// for poking at the trees from the console while developing
-if (typeof window !== "undefined" && process.env.NODE_ENV !== "production") (window as unknown as Record<string, unknown>).__trees = { TREES, pickTree: (r: THREE.Ray) => pickTree(r) };
-
-export function treeLabel(t: Tree) {
-  if (season === "winter") return `${t.kind === "fir" ? "SPRUCE" : "MAPLE"} · SHAKE THE SNOW OFF`;
-  return `${t.kind === "fir" ? "SPRUCE" : "MAPLE"} · GIVE IT A SHAKE`;
-}
-
-/** what falls from a shaken tree, and the birds that fly out of it: a pool of points, reused round and round */
-const POOL = 1200;
-const pool = (() => {
-  const g = new THREE.BufferGeometry();
-  g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(POOL * 3), 3));
-  g.setAttribute("aVel", new THREE.BufferAttribute(new Float32Array(POOL * 3), 3));
-  // birth, seed, kind (0 a leaf, 1 a petal, 2 snow, 3 a bird), size
-  const info = new Float32Array(POOL * 4);
-  for (let i = 0; i < POOL; i++) info[i * 4] = -100;
-  g.setAttribute("aInfo", new THREE.BufferAttribute(info, 4));
-  g.setAttribute("aColor", new THREE.BufferAttribute(new Float32Array(POOL * 3), 3));
-  return { g, next: 0 };
-})();
-function emit(at: THREE.Vector3, vel: THREE.Vector3, kind: number, size: number, color: THREE.Color, delay = 0) {
-  const i = pool.next, a = pool.g.attributes;
-  pool.next = (pool.next + 1) % POOL;
-  (a.position as THREE.BufferAttribute).setXYZ(i, at.x, at.y, at.z);
-  (a.aVel as THREE.BufferAttribute).setXYZ(i, vel.x, vel.y, vel.z);
-  (a.aInfo as THREE.BufferAttribute).setXYZW(i, TIME.value + delay, Math.random(), kind, size);
-  (a.aColor as THREE.BufferAttribute).setXYZ(i, color.r, color.g, color.b);
-  for (const k of ["position", "aVel", "aInfo", "aColor"]) (a[k] as THREE.BufferAttribute).needsUpdate = true;
-}
-
-const PETALS = ["#f7c6d4", "#f2b3c6", "#fbe3ea", "#ffffff"].map((h) => new THREE.Color(h));
-const SNOW = new THREE.Color("#f4f8ff"), BIRD = new THREE.Color("#2a2a2e");
-
-/** shake a tree: it sways hard and settles; its leaves, blossom or snow come down; now and then birds fly out */
-export function shakeTree(t: Tree, camera: THREE.Camera) {
-  t.shake = 1;
-  shaking.add(t);
-  const inCrown = () => {
-    let p = V(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(2);
-    while (p.lengthSq() > 1) p = V(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(2);
-    return p.multiply(t.radii).multiplyScalar(0.85).add(t.center);
-  };
-  const out = (p: THREE.Vector3, k: number) => p.clone().sub(t.center).setY(0).normalize().multiplyScalar(k * (0.4 + Math.random() * 0.8)).add(V(0, Math.random() * 0.4, 0));
-  const pink = t.color.r > t.color.g * 1.08 && t.color.b > t.color.g * 0.85;
-  const winter = season === "winter";
-  const leafSize = THREE.MathUtils.clamp(t.h * 0.045, 0.24, 0.42);
-  if (winter) {
-    for (let i = 0; i < 90; i++) { const p = inCrown(); emit(p, out(p, 1.2), 2, 0.12 + Math.random() * 0.1, SNOW, Math.random() * 0.4); }
-  } else if (t.kind === "maple") {
-    const n = season === "autumn" ? 56 : season === "spring" ? 36 : 16;
-    for (let i = 0; i < n; i++) {
-      const p = inCrown(), petal = pink && Math.random() < 0.75;
-      const c = petal ? PETALS[Math.floor(Math.random() * PETALS.length)] : t.color.clone().offsetHSL((Math.random() - 0.5) * 0.04, 0, (Math.random() - 0.5) * 0.1);
-      emit(p, out(p, 1), petal ? 1 : 0, petal ? leafSize * 0.55 : leafSize, c, Math.random() * 0.6);
-    }
-  } else {
-    for (let i = 0; i < 6; i++) { const p = inCrown(); emit(p, out(p, 0.6), 0, 0.12, new THREE.Color("#7a5a3a"), Math.random() * 0.5); }
-  }
-  // birds, by day, from about half the trees
-  const birds = SKY.night < 0.5 && Math.random() < (t.kind === "maple" ? 0.6 : 0.45) ? 1 + Math.floor(Math.random() * 3) : 0;
-  for (let i = 0; i < birds; i++) {
-    const from = t.center.clone().add(V(0, t.radii.y * 0.6, 0));
-    const away = V(Math.random() - 0.5, 0, -Math.random()).normalize();
-    emit(from, away.multiplyScalar(3.5 + Math.random() * 2.5).add(V(0, 0.8 + Math.random(), 0)), 3, 0.55 + Math.random() * 0.25, BIRD, i * 0.18);
-  }
-  // heard from where it is: louder the nearer, panned left or right
-  const rel = t.center.clone().sub(camera.position), dist = rel.length();
-  const right = V(1, 0, 0).applyQuaternion(camera.quaternion);
-  const pan = THREE.MathUtils.clamp(rel.normalize().dot(right) * 1.4, -0.9, 0.9);
-  sound.rustle(THREE.MathUtils.clamp(16 / dist, 0.15, 1), pan, winter);
-  if (birds) sound.flock(pan);
-}
-
-const BURST_VERT = /* glsl */ `
-  uniform float uTime, uScale, uLight;
-  attribute vec3 aVel, aColor;
-  attribute vec4 aInfo;
-  varying vec3 vColor;
-  varying float vA, vSpin, vKind, vFlap;
-  void main(){
-    float age = uTime - aInfo.x, seed = aInfo.y, kind = aInfo.z;
-    vec3 p = position;
-    if (kind < 2.5) {
-      // pushed out a little, then falling: leaves and petals drift and tumble, snow drops straighter
-      float drift = kind < 1.5 ? 1. : .3, fall = kind < .5 ? .8 : kind < 1.5 ? .5 : 1.4;
-      p += aVel * (1. - exp(-age * 1.6)) / 1.6;
-      p.y -= fall * max(age - .2, 0.);
-      p.x += sin(age * 1.7 + seed * 20.) * .5 * drift * min(age, 1.);
-      p.z += cos(age * 1.3 + seed * 13.) * .4 * drift * min(age, 1.);
-      vA = smoothstep(0., .25, age) * (1. - smoothstep(5., 7., age));
-    } else {
-      // a bird: off and away, climbing
-      p += aVel * age + vec3(0., .3 * age * age, 0.);
-      vA = smoothstep(0., .2, age) * (1. - smoothstep(6., 8., age));
-    }
-    if (age < 0. || age > 8.) vA = 0.;
-    vec4 mv = modelViewMatrix * vec4(p, 1.);
-    gl_PointSize = aInfo.w * uScale / -mv.z;
-    gl_Position = projectionMatrix * mv;
-    vSpin = age * (1.6 + seed * 2.) + seed * 6.;
-    vKind = kind;
-    vFlap = sin(age * (13. + seed * 5.) + seed * 9.);
-    vColor = aColor * mix(uLight, 1., step(2.5, kind) * .0);
-  }`;
-const BURST_FRAG = /* glsl */ `
-  varying vec3 vColor;
-  varying float vA, vSpin, vKind, vFlap;
-  void main(){
-    if (vA < .01) discard;
-    vec2 c = gl_PointCoord - .5;
-    float a;
-    if (vKind > 2.5) {
-      // a bird far off: two wings in a shallow V, beating
-      float d = abs(-c.y - abs(c.x) * vFlap * .6 + .04);
-      a = (1. - smoothstep(.03, .07, d)) * (1. - smoothstep(.4, .48, abs(c.x)));
-    } else if (vKind > 1.5) {
-      a = 1. - smoothstep(.2, .5, length(c));
-    } else {
-      float s = sin(vSpin), co = cos(vSpin);
-      c = mat2(co, -s, s, co) * c;
-      c.y *= 2.1 + 1.3 * abs(sin(vSpin * .7));
-      a = 1. - smoothstep(.34, .5, length(c));
-    }
-    a *= vA;
-    if (a < .02) discard;
-    gl_FragColor = vec4(vColor, a);
-  }`;
-
 // ---------------------------------------------------------------- the trees
 export function Trees({ season: now }: { season: Season }) {
-  const { meshes, crowns, crownMat, textures, burst } = useMemo(() => {
+  const { meshes, crowns, crownMat, textures } = useMemo(() => {
     const r = rng(41);
     const spots: Spot[] = [...FRAMING];
     // the rest of the hillside: thicker at the sides, thinning out among the houses
@@ -530,15 +359,8 @@ export function Trees({ season: now }: { season: Season }) {
       spots.push({ a, r: rad, kind: fir ? "fir" : "maple", h });
     }
 
-    TREES.length = 0;
     const o = new THREE.Object3D(), out: THREE.Object3D[] = [];
     const firs = spots.filter((t) => t.kind === "fir"), maples = spots.filter((t) => t.kind === "maple");
-    const shakeAttr = (g: THREE.BufferGeometry, n: number) => {
-      const a = new THREE.InstancedBufferAttribute(new Float32Array(n), 1);
-      a.setUsage(THREE.DynamicDrawUsage);
-      g.setAttribute("aShake", a);
-      return a;
-    };
     const textures = { leaf: leafTexture(5), twig: twigTexture(6), needles: needleTexture(7) };
 
     // spruces, in three shapes: a dark core and the branches round it
@@ -547,7 +369,6 @@ export function Trees({ season: now }: { season: Season }) {
       const mine = firs.filter((_, i) => i % all.length === v);
       const core = spruceCore(seed), branches = spruceBranches(seed + 10);
       const cm = new THREE.InstancedMesh(core, coreMat, mine.length), bm = new THREE.InstancedMesh(branches, branchMat, mine.length);
-      const ca = shakeAttr(core, mine.length), ba = shakeAttr(branches, mine.length);
       mine.forEach((t, i) => {
         const x = Math.sin(t.a) * t.r, z = -Math.cos(t.a) * t.r, w = 0.9 + r() * 0.25, y0 = groundY(x, z) - 0.3;
         o.position.set(x, y0, z);
@@ -559,24 +380,18 @@ export function Trees({ season: now }: { season: Season }) {
         const c = FIR[Math.floor(r() * FIR.length)].clone().offsetHSL((r() - 0.5) * 0.02, 0, (r() - 0.5) * 0.05);
         cm.setColorAt(i, c);
         bm.setColorAt(i, c);
-        TREES.push({
-          kind: "fir", h: t.h, shake: 0, color: c,
-          center: V(x, y0 + t.h * 0.5, z), radii: V(0.16 * t.h * w, 0.5 * t.h, 0.16 * t.h * w),
-          parts: [{ attr: ca, i }, { attr: ba, i }],
-        });
       });
       out.push(cm, bm);
     });
 
     // maples: four crowns to choose from, and their trunks; each crown keeps its own pick of colour for the season
-    const crowns: { mesh: THREE.InstancedMesh; pick: number[]; dh: number[]; dl: number[]; trees: Tree[] }[] = [];
+    const crowns: { mesh: THREE.InstancedMesh; pick: number[]; dh: number[]; dl: number[] }[] = [];
     const crownMat = foliage(0.006, 2.4, textures.leaf);
     const woodGeo = mapleWood(31), wood = new THREE.InstancedMesh(woodGeo, new THREE.MeshLambertMaterial({ color: "#4a3a2e" }), maples.length);
     [21, 22, 23, 24].forEach((seed, v, all) => {
       const mine = maples.map((t, i) => ({ t, i })).filter(({ i }) => i % all.length === v);
-      const geo = mapleCrown(seed), mesh = new THREE.InstancedMesh(geo, crownMat, mine.length);
-      const attr = shakeAttr(geo, mine.length);
-      const crown = { mesh, pick: [] as number[], dh: [] as number[], dl: [] as number[], trees: [] as Tree[] };
+      const mesh = new THREE.InstancedMesh(mapleCrown(seed), crownMat, mine.length);
+      const crown = { mesh, pick: [] as number[], dh: [] as number[], dl: [] as number[] };
       crowns.push(crown);
       mine.forEach(({ t, i }, j) => {
         const x = Math.sin(t.a) * t.r, z = -Math.cos(t.a) * t.r, y0 = groundY(x, z) - 0.3;
@@ -594,37 +409,20 @@ export function Trees({ season: now }: { season: Season }) {
         crown.pick.push(r());
         crown.dh.push((r() - 0.5) * 0.02);
         crown.dl.push((r() - 0.5) * 0.06);
-        const tree: Tree = {
-          kind: "maple", h: t.h, shake: 0, color: new THREE.Color(),
-          center: V(x, y0 + t.h * (1 - k) * CROWN.y + t.h * k * sy * CROWN.y, z),
-          radii: V(CROWN.rx * t.h * k * sx, CROWN.ry * t.h * k * sy + 0.1 * t.h, CROWN.rx * t.h * k * sx),
-          parts: [{ attr, i: j }],
-        };
-        crown.trees.push(tree);
-        TREES.push(tree);
       });
       out.push(mesh);
     });
     out.push(wood);
-
-    // what falls, and the birds
-    const burst = new THREE.Points(pool.g, new THREE.ShaderMaterial({
-      uniforms: { uTime: TIME, uScale: POINT_SCALE, uLight: { value: 1 } },
-      vertexShader: BURST_VERT, fragmentShader: BURST_FRAG, transparent: true, depthWrite: false,
-    }));
-    burst.frustumCulled = false;
-    return { meshes: out, crowns, crownMat, textures, burst };
+    return { meshes: out, crowns, crownMat, textures };
   }, []);
 
   // the season: the maples' colours, and in winter their leaves are gone and snow lies on the twigs
   useEffect(() => {
-    season = now;
     const pal = MAPLE[now], c = new THREE.Color();
-    crowns.forEach(({ mesh, pick, dh, dl, trees }) => {
+    crowns.forEach(({ mesh, pick, dh, dl }) => {
       pick.forEach((p, j) => {
         c.copy(pal[Math.floor(p * pal.length)]).offsetHSL(dh[j], 0, dl[j]);
         mesh.setColorAt(j, c);
-        trees[j].color.copy(c);
       });
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     });
@@ -632,22 +430,5 @@ export function Trees({ season: now }: { season: Season }) {
     crownMat.needsUpdate = true;
   }, [crowns, crownMat, textures, now]);
 
-  useFrame((_, dt) => {
-    (burst.material as THREE.ShaderMaterial).uniforms.uLight.value = 1 - 0.8 * SKY.night;
-    if (!shaking.size) return;
-    const touched = new Set<THREE.InstancedBufferAttribute>();
-    shaking.forEach((t) => {
-      t.shake *= Math.exp(-dt * 1.4);
-      if (t.shake < 0.01) { t.shake = 0; shaking.delete(t); }
-      for (const p of t.parts) { p.attr.setX(p.i, t.shake); touched.add(p.attr); }
-    });
-    touched.forEach((a) => { a.needsUpdate = true; });
-  });
-
-  return (
-    <>
-      {meshes.map((m, i) => <primitive key={i} object={m} />)}
-      <primitive object={burst} />
-    </>
-  );
+  return <>{meshes.map((m, i) => <primitive key={i} object={m} />)}</>;
 }

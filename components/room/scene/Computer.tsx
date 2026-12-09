@@ -20,12 +20,9 @@ import { DESK_Y } from "./Desk";
 const SW = 1024, SH = 576; // the screen's pixels, 16:9
 const TZ = profile.timeZone;
 export const saigonTime = (d = new Date()) => new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hour12: false }).format(d);
-/** "Thứ Hai, 30 tháng 11" */
-export const saigonDate = (d = new Date()) => {
-  const s = new Intl.DateTimeFormat("vi-VN", { timeZone: TZ, weekday: "long", day: "numeric", month: "long" }).format(d);
-  return s.charAt(0).toUpperCase() + s.slice(1);
-};
-const saigonDay = (d = new Date()) => new Intl.DateTimeFormat("vi-VN", { timeZone: TZ, weekday: "short", day: "numeric", month: "short" }).format(d);
+/** "Monday 30 November" */
+export const saigonDate = (d = new Date()) => new Intl.DateTimeFormat("en-GB", { timeZone: TZ, weekday: "long", day: "numeric", month: "long" }).format(d);
+const saigonDay = (d = new Date()) => new Intl.DateTimeFormat("en-GB", { timeZone: TZ, weekday: "short", day: "numeric", month: "short" }).format(d);
 
 // what the terminal types at About: commands type out, their output appears line by line
 const COLS = 62;

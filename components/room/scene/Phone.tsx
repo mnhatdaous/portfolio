@@ -118,7 +118,7 @@ function drawLock(ctx: CanvasRenderingContext2D) {
   ctx.textAlign = "left";
   ctx.fillStyle = "rgba(255,255,255,.9)";
   ctx.font = `400 26px ${FONT.display()}`;
-  wrap(ctx, "Chào bạn! Tap to find me online.", PW - 46 - 142).slice(0, 2).forEach((l, i) => ctx.fillText(l, 142, 900 + i * 34));
+  wrap(ctx, "Hi there! Tap to find me online.", PW - 46 - 142).slice(0, 2).forEach((l, i) => ctx.fillText(l, 142, 900 + i * 34));
 
   // the torch and the camera
   for (const [x, torch] of [[96, true], [PW - 96, false]] as const) {
@@ -180,7 +180,7 @@ function drawChat(ctx: CanvasRenderingContext2D, shown: number, dots: number): H
 
   const links = liveLinks();
   const msgs: ({ text: string } | { label: string; value: string; href: string })[] = [
-    { text: "Chào bạn! I'm Nhat." },
+    { text: "Hi there! I'm Nhat." },
     { text: "Where to find me:" },
     ...links.map((l) => ({ label: l.label, value: l.value, href: l.href })),
     { text: `It's ${saigonTime()} here in Saigon (GMT+7).` },
