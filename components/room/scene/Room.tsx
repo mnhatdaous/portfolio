@@ -13,7 +13,8 @@ import Chair from "./Chair";
 // The study: one room on a hill above the lake. Over the desk the glass runs corner to corner and on up into a glazed
 // roof between slim black steel rafters, like a sunroom; the side windows, on the same sill, run back to the middle of
 // the room, their tops climbing with the roof. From the middle the view fills half the circle and the sky shows overhead; the back half of
-// the room is walls under a flat ceiling, with the board, the bookshelf, the pictures and the door.
+// the room is walls under a flat ceiling, with the board, the bookshelf, the pictures and the door; the back wall, behind
+// the pictures, is washed terracotta.
 // Metres; y up; the window wall is at z = -2.3 and the camera starts in the middle, facing it.
 export const ROOM = { x0: -3.2, x1: 3.2, z0: -2.3, z1: 3.3, h: 3.35 };
 /** the walls are this thick, built outward from the room's inner faces */
@@ -45,16 +46,16 @@ const CASING = { w: 0.06, d: 0.02, lap: 0.005 };
 const CASE_X0 = OPEN.x0 + CASING.lap - CASING.w, CASE_X1 = OPEN.x1 - CASING.lap + CASING.w;
 
 /** wall pieces around the windows and the door, and the size of the face each shows the room (for the plaster's scale) */
-const WALLS: { p: V3; s: V3; face: [number, number] }[] = [
+const WALLS: { p: V3; s: V3; face: [number, number]; back?: boolean }[] = [
   { p: [0, WIN.y0 / 2, GLASS_Z], s: [W + 2 * T, WIN.y0, T], face: [W, WIN.y0] },
   ...SIDES.flatMap(({ x }) => [
     { p: [x, WIN.sideY0 / 2, SIDE_MID] as V3, s: [T, WIN.sideY0, SIDE_LEN] as V3, face: [SIDE_LEN, WIN.sideY0] as [number, number] },
     { p: [x, H / 2, WIN.sideZ1 + BACK_LEN / 2] as V3, s: [T, H, BACK_LEN] as V3, face: [BACK_LEN, H] as [number, number] },
   ]),
   // the back wall: either side of the door's opening, and over it
-  { p: [(ROOM.x0 - T + OPEN.x0) / 2, H / 2, ROOM.z1 + T / 2], s: [OPEN.x0 - ROOM.x0 + T, H, T], face: [OPEN.x0 - ROOM.x0, H] },
-  { p: [(OPEN.x1 + ROOM.x1 + T) / 2, H / 2, ROOM.z1 + T / 2], s: [ROOM.x1 + T - OPEN.x1, H, T], face: [ROOM.x1 - OPEN.x1, H] },
-  { p: [DOOR.x, (OPEN.h + H) / 2, ROOM.z1 + T / 2], s: [OPEN.x1 - OPEN.x0, H - OPEN.h, T], face: [OPEN.x1 - OPEN.x0, H - OPEN.h] },
+  { p: [(ROOM.x0 - T + OPEN.x0) / 2, H / 2, ROOM.z1 + T / 2], s: [OPEN.x0 - ROOM.x0 + T, H, T], face: [OPEN.x0 - ROOM.x0, H], back: true },
+  { p: [(OPEN.x1 + ROOM.x1 + T) / 2, H / 2, ROOM.z1 + T / 2], s: [ROOM.x1 + T - OPEN.x1, H, T], face: [ROOM.x1 - OPEN.x1, H], back: true },
+  { p: [DOOR.x, (OPEN.h + H) / 2, ROOM.z1 + T / 2], s: [OPEN.x1 - OPEN.x0, H - OPEN.h, T], face: [OPEN.x1 - OPEN.x0, H - OPEN.h], back: true },
 ];
 
 type Box = { p: V3; s: V3; rx?: number };
@@ -153,10 +154,12 @@ function repeated(t: THREE.Texture, rx: number, ry: number) {
 export default function Room() {
   const m = useMemo(() => {
     const plaster = plasterTexture("#efe7da", [1, 1], 7);
+    // the back wall, behind the gallery: a terracotta limewash, a little cloudy as limewash is
+    const clay = plasterTexture("#b95e3e", [1, 1], 11);
     return {
       // the walls and the ceiling go into the sun's shadow map by the faces nearest it (three.js uses the far ones by
       // default): from inside, their shadows then overlap at every corner instead of meeting it, and no sun leaks in
-      walls: WALLS.map((w) => new THREE.MeshStandardMaterial({ map: repeated(plaster, w.face[0] / 1.4, w.face[1] / 1.4), roughness: 0.95, shadowSide: THREE.FrontSide })),
+      walls: WALLS.map((w) => new THREE.MeshStandardMaterial({ map: repeated(w.back ? clay : plaster, w.face[0] / 1.4, w.face[1] / 1.4), roughness: 0.95, shadowSide: THREE.FrontSide })),
       floor: new THREE.MeshStandardMaterial({ map: concreteTexture(), roughness: 0.42 }),
       ceil: new THREE.MeshStandardMaterial({ color: "#f2ebe0", roughness: 1, shadowSide: THREE.FrontSide }),
       trim: new THREE.MeshStandardMaterial({ color: "#f3f0ea", roughness: 0.75 }),
