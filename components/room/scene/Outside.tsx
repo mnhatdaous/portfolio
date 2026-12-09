@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { SKY, U, useSeason, type Season } from "../lib/sky";
 import { rng } from "../lib/textures";
 import Life from "./Life";
+import OccasionsOutside from "./OccasionsOutside";
 import { Trees } from "./Trees";
 import { POINT_SCALE, TIME, groundY } from "./view";
 
@@ -715,6 +716,7 @@ export default function Outside() {
       <Trees season={season} />
       <Weather season={season} />
       <Life season={season} />
+      <OccasionsOutside />
     </group>
   );
 }
