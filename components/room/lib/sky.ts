@@ -6,7 +6,7 @@ import { profile } from "@/content/profile";
 // follows from them: where the sun and the moon are, the colours of the sky, the light and the lake, how dark it is.
 // The day follows the real clock and the season the calendar (the view is a northern lake, so November is autumn).
 // To look at another time: ?time=7:30 (or dawn, morning, noon, afternoon, evening, sunset, dusk, night),
-// ?season=winter, and ?speed=600 to watch the day go by.
+// ?date=12-24 (or 2027-02-06) for another day of the year, ?season=winter, and ?speed=600 to watch the day go by.
 
 export type Season = "spring" | "summer" | "autumn" | "winter";
 export const SEASONS: Season[] = ["spring", "summer", "autumn", "winter"];
@@ -31,17 +31,21 @@ function init(): Setup {
   const wall = midnight + (((get("hour") % 24) * 60 + get("minute")) * 60 + get("second")) * 1000 + (start % 1000);
   const q = new URLSearchParams(window.location.search);
   const t = q.get("time")?.trim().toLowerCase(), s = q.get("season")?.trim().toLowerCase(), speed = Number(q.get("speed")) || 0;
-  let base = wall, rate = speed || 1;
+  // another day of the year, at the same time of day
+  let day0 = midnight;
+  const dm = /^(?:(\d{4})-)?(\d{1,2})-(\d{1,2})$/.exec(q.get("date")?.trim() ?? "");
+  if (dm) day0 = Date.UTC(dm[1] ? Number(dm[1]) : get("year"), Number(dm[2]) - 1, Number(dm[3]));
+  let base = wall - midnight + day0, rate = speed || 1;
   if (t) {
     const m = /^(\d{1,2})(?:[:h](\d{2}))?$/.exec(t);
     const hours = t in NAMED ? NAMED[t] : m ? (Number(m[1]) % 24) + Number(m[2] ?? 0) / 60 : NaN;
     // a time asked for stays put, unless it's asked to run as well
-    if (Number.isFinite(hours)) { base = midnight + hours * 3.6e6; rate = speed; }
+    if (Number.isFinite(hours)) { base = day0 + hours * 3.6e6; rate = speed; }
   }
   return { base, start, rate, season: (SEASONS as string[]).includes(s ?? "") ? (s as Season) : null };
 }
 
-/** the room's clock: the hour (0–24), the day of the year and the month */
+/** the room's clock: the hour (0–24), the day of the year, the month (from 0), the day of the month and the year */
 export function roomClock() {
   setup ??= init();
   const ms = setup.base + (Date.now() - setup.start) * setup.rate, d = new Date(ms);
@@ -49,6 +53,8 @@ export function roomClock() {
     hours: (((ms % 864e5) + 864e5) % 864e5) / 3.6e6,
     doy: Math.floor((ms - Date.UTC(d.getUTCFullYear(), 0, 1)) / 864e5) + 1,
     month: d.getUTCMonth(),
+    day: d.getUTCDate(),
+    year: d.getUTCFullYear(),
   };
 }
 

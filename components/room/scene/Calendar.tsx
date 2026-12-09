@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { profile } from "@/content/profile";
+import { MID_AUTUMN, TET } from "../lib/occasions";
 import { registerStation } from "../camera/stations";
 import { clickable } from "../lib/interact";
 import { canvasTexture, FONT, fontsReady, rng } from "../lib/textures";
@@ -21,15 +22,13 @@ const INK = "#2b2622", SUN_RED = "#e5383b", SAT_BLUE = "#2f80ed";
 const TAU = Math.PI * 2;
 
 // ---------------------------------------------------------------- the days worth a mark
-// Tết and the Mid-Autumn Festival follow the moon, so they're looked up; the rest are the same every year.
-const TET: Record<number, [number, number]> = { 2025: [1, 29], 2026: [2, 17], 2027: [2, 6], 2028: [1, 26], 2029: [2, 13], 2030: [2, 3] };
-const TRUNG_THU: Record<number, [number, number]> = { 2025: [10, 6], 2026: [9, 25], 2027: [9, 15], 2028: [10, 3], 2029: [9, 22], 2030: [9, 12] };
+// Tết and the Mid-Autumn Festival follow the moon, so they're looked up (lib/occasions); the rest are the same every year.
 const FIXED: [number, number][] = [[1, 1], [3, 8], [4, 30], [5, 1], [6, 1], [9, 2], [10, 20], [11, 20], [12, 24], [12, 25]];
 
 function marks(y: number, m: number) {
   const days = new Map<number, "star" | "heart">();
   for (const [fm, fd] of FIXED) if (fm === m) days.set(fd, "star");
-  for (const t of [TET[y], TRUNG_THU[y]]) if (t && t[0] === m) days.set(t[1], "star");
+  for (const t of [TET[y], MID_AUTUMN[y]]) if (t && t[0] === m) days.set(t[1], "star");
   if (m === 2) days.set(14, "heart");
   return days;
 }

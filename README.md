@@ -2,7 +2,8 @@
 
 A portfolio as a 3D room: a study on a hill above a lake, on Sài Gòn time. The iMac is **About**, the cork board
 **Work**, the bookshelf **Stack** and the iPhone **Online**, and most other things do something when clicked. The day
-follows Sài Gòn's clock, the view follows the seasons, and the welcome line gives the city's real weather. A plain page
+follows Sài Gòn's clock, the view follows the seasons, the room dresses up for the year's occasions as the calendar marks
+them (a Christmas tree in December), and the welcome line gives the city's real weather. A plain page
 (**LO-FI**) has the same content for search engines, screen readers and slow GPUs.
 
 **Live:** https://mnhatdaous.github.io/portfolio/
@@ -39,6 +40,8 @@ that build locally, run `PAGES_BASE_PATH=/portfolio npm run build` and serve `ou
 | `?lofi=1`, `?room=1` | the plain page (remembered), or the room again |
 | `?time=7:30`, `?time=dusk` | another time of day |
 | `?season=winter` | another season |
+| `?date=03-15` | another day of the year, with its season and occasions |
+| `?occasion=kites` | one of the occasions (`christmas`, `tet`, `kites`, `rainbow`, `boats`, `balloons`, `midautumn`, `halloween`) |
 | `?speed=600` | the day going by 600 times as fast |
 
 Keys: `1`–`4` sections, `Esc` back to the room, `←` `→` turn or flip through, `+` `−` `0` zoom.

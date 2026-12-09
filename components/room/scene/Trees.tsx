@@ -76,7 +76,7 @@ function twigTexture(seed: number) {
 
 /** a spruce branch from the trunk (left) to its tip (right): a twig, side twigs off it and twigs off those, every one
  * thick with needles, so the spray is dense enough to stay solid seen from far off */
-function needleTexture(seed: number) {
+export function needleTexture(seed: number) {
   const t = canvasTexture(256, 128, (ctx, w, h) => {
     const r = rng(seed);
     ctx.clearRect(0, 0, w, h);
@@ -114,13 +114,14 @@ function needleTexture(seed: number) {
 }
 
 // ---------------------------------------------------------------- the foliage's material
-/** Lambert with vertex colours (darker deep inside), a leafy speckle, a slow sway, snow on what faces up in winter, and the sun's light coming through when it's behind them. With a map, the leaves'
- * shapes are cut out of the cards. */
-function foliage(sway: number, leaf: number, map?: THREE.Texture) {
+/** Lambert with vertex colours (darker deep inside), a leafy speckle, a slow sway, snow on what faces up in winter
+ * (outdoors), and the sun's light coming through when it's behind them. With a map, the leaves' shapes are cut out of
+ * the cards. It's for instanced meshes. */
+export function foliage(sway: number, leaf: number, map?: THREE.Texture, outdoors = true) {
   const m = new THREE.MeshLambertMaterial({ color: "#ffffff", vertexColors: true, side: THREE.DoubleSide, map: map ?? null, alphaTest: map ? 0.4 : 0 });
   const uSway = { value: sway }, uLeafScale = { value: leaf };
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, { uTime: TIME, uSway, uLeafScale, uSnow: U.snow, uSun: { value: SKY.sun }, uSunVis: U.sunVis });
+    Object.assign(s.uniforms, { uTime: TIME, uSway, uLeafScale, uSnow: outdoors ? U.snow : { value: 0 }, uSun: { value: SKY.sun }, uSunVis: U.sunVis });
     s.vertexShader = s.vertexShader
       .replace("#include <common>", "#include <common>\nuniform float uTime, uSway, uLeafScale;\nvarying vec3 vLeaf, vWPos;\nvarying float vUp;")
       .replace("#include <begin_vertex>", /* glsl */ `#include <begin_vertex>
@@ -178,7 +179,7 @@ function build(pos: number[], nor: number[], uv: number[], col: number[], idx: n
 
 /** a spruce's core: a trunk, and tiers of short open cones with stars for rims, well inside the branches and stopping
  * short of the top. Dark, so it reads as the shade among the branches, and fills what they leave open. */
-function spruceCore(seed: number) {
+export function spruceCore(seed: number) {
   const r = rng(seed), parts: THREE.BufferGeometry[] = [];
   parts.push(shadeVertices(new THREE.CylinderGeometry(0.008, 0.022, 0.92, 6).translate(0, 0.46, 0), () => 0.32));
   const tiers = 8;
@@ -207,7 +208,7 @@ function spruceCore(seed: number) {
 /** a spruce's branches: tiers of them all the way up, longest at the bottom, each a spray of needles that runs out
  * from the trunk, sags, and lifts a little at the tip; each is two cards crossed along its length, turned a bit so they
  * don't all lie flat, and a leader of needles stands at the top */
-function spruceBranches(seed: number) {
+export function spruceBranches(seed: number) {
   const r = rng(seed), pos: number[] = [], nor: number[] = [], uv: number[] = [], col: number[] = [], idx: number[] = [];
   /** a strip through three cross-sections: [where along it, the centre, half its width there, how far out] */
   const strip = (secs: [number, THREE.Vector3, number][], across: THREE.Vector3, n0: THREE.Vector3, shade: (u: number) => number) => {

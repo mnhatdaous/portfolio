@@ -16,6 +16,7 @@ import Desk from "./Desk";
 import Outside from "./Outside";
 import Phone from "./Phone";
 import { FiddleLeafFig, IvyShelf, Monstera, OliveTree, RecordMonstera, RubberPlant } from "./Plants";
+import Occasions from "./Occasions";
 import { Calendar } from "./Calendar";
 import { DustMotes, Mug, PendantLamp, ReadingCorner } from "./Props";
 import { DeskLamp } from "./DeskLamp";
@@ -136,6 +137,7 @@ export default function Scene() {
       <Bookshelf />
       <ReadingCorner />
       <DustMotes />
+      <Occasions />
       <Outside />
 
       <CameraRig />
