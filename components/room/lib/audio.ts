@@ -151,26 +151,6 @@ class Soundscape {
     src.start(t, Math.random() * 2, len + 0.1);
   }
 
-  /** birds flushed out of a tree: chirps from two or three of them, and the beat of their wings */
-  flock(panTo: number) {
-    const ctx = this.ctx;
-    if (!ctx || !this.on) return;
-    const t = ctx.currentTime;
-    for (let b = 0; b < 2 + Math.floor(Math.random() * 2); b++) this.chirps(t + 0.1 + b * 0.15, panTo + (Math.random() - 0.5) * 0.4, 2.2);
-    const pan = ctx.createStereoPanner();
-    pan.pan.value = panTo;
-    pan.connect(this.master);
-    for (let k = 0; k < 7; k++) {
-      const at = t + 0.05 + k * 0.085, src = ctx.createBufferSource(), g = ctx.createGain();
-      src.buffer = this.noise;
-      g.gain.setValueAtTime(0.0001, at);
-      g.gain.exponentialRampToValueAtTime(0.05 * Math.pow(0.82, k), at + 0.015);
-      g.gain.exponentialRampToValueAtTime(0.0001, at + 0.06);
-      src.connect(this.filter(ctx, "bandpass", 500 + Math.random() * 300, 0.9)).connect(g).connect(pan);
-      src.start(at, Math.random() * 3, 0.08);
-    }
-  }
-
   /** the purr, made once as a few seconds of sound and looped: a train of soft low thumps about 25 a second (the
    * larynx twitching) through the chest's warmth, in breaths, a lighter, quicker in-breath and a fuller, slower
    * out-breath with a little pause between, each a touch different. Silent until the cat wakes. */
