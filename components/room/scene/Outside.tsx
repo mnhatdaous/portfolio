@@ -4,6 +4,7 @@ import { useEffect, useMemo } from "react";
 import * as THREE from "three";
 import { SKY, U, useSeason, type Season } from "../lib/sky";
 import { rng } from "../lib/textures";
+import Life from "./Life";
 import { Trees } from "./Trees";
 import { POINT_SCALE, TIME, groundY } from "./view";
 
@@ -95,11 +96,11 @@ function Sky() {
 }
 
 // ---------------------------------------------------------------- mountains and hills: ridgelines on cylinders
-type RidgeDef = { r: number; amp: number; freq: number; jag: number; seed: number; snow?: number; lit: string; shade: string; haze: number; forest?: number; sides?: number };
+type RidgeDef = { r: number; amp: number; freq: number; jag: number; seed: number; snow?: number; lit: string; shade: string; haze: number; forest?: number; sides?: number; trees?: number };
 type RidgeSeason = { lit?: string; shade?: string; snow?: number };
 const RIDGES: RidgeDef[] = [
   // the snowy range across the lake
-  { r: 205, amp: 44, freq: 1.8, jag: 0.85, seed: 3, snow: 6, lit: "#9aabc4", shade: "#56678a", haze: 0.06 },
+  { r: 205, amp: 44, freq: 1.8, jag: 0.85, seed: 3, snow: 6, lit: "#a3afc0", shade: "#59657d", haze: 0.06, trees: 12 },
   // forested hills on the far shore
   { r: 193, amp: 12, freq: 3.6, jag: 0.15, seed: 11, lit: "#6d8784", shade: "#465e5f", haze: 0.16, forest: 1 },
   // nearer hills that close the view in at either side
@@ -120,13 +121,14 @@ function Ridge({ d, season }: { d: RidgeDef; season: Season }) {
     uniforms: {
       uBase: { value: base }, uAmp: { value: d.amp }, uFreq: { value: d.freq }, uJag: { value: d.jag }, uSeed: { value: d.seed },
       uSnow: { value: d.snow ?? 999 }, uHaze: { value: d.haze }, uForest: { value: d.forest ?? 0 }, uSides: { value: d.sides ?? 0 },
+      uTreeline: { value: base + (d.trees ?? -99) }, uWood: col("#33463a"),
       uLit: col(d.lit), uShade: col(d.shade), uSnowLit: col("#eef2f7"), uSnowShade: col("#b6c3d6"),
-      uHazeC: { value: SKY.haze }, uTint: { value: SKY.tint }, uSide: U.side,
+      uHazeC: { value: SKY.haze }, uTint: { value: SKY.tint }, uLight: { value: SKY.light },
     },
     vertexShader: VERT_WORLD,
     fragmentShader: NOISE + /* glsl */ `
-      uniform float uBase, uAmp, uFreq, uJag, uSeed, uSnow, uHaze, uForest, uSides, uSide;
-      uniform vec3 uLit, uShade, uSnowLit, uSnowShade, uHazeC, uTint;
+      uniform float uBase, uAmp, uFreq, uJag, uSeed, uSnow, uHaze, uForest, uSides, uTreeline;
+      uniform vec3 uLit, uShade, uSnowLit, uSnowShade, uHazeC, uTint, uLight, uWood;
       varying vec3 vPos;
       float ridge(float x, int octaves){
         float h = 0., a = .55, f = 1.;
@@ -143,32 +145,49 @@ function Ridge({ d, season }: { d: RidgeDef; season: Season }) {
         float side = mix(1., smoothstep(.45, 1.25, abs(az)), uSides);
         return uBase + uAmp * ridge(az * uFreq, octaves) * side;
       }
+      // the mountainside as a height field: sharp spurs and the gullies between them, wandering and branching as they
+      // run down from the ridgeline (ridged noise, its coordinates warped)
+      float face(vec2 p){
+        p += vec2(fbm(p * .5 + 3.1), fbm(p * .5 + 8.7)) * .35;
+        float v = 0., a = .55, f = 1.;
+        for (int i = 0; i < 4; i++){
+          float n = 1. - abs(noise2(p * f + float(i) * 5.3) * 2. - 1.);
+          v += n * n * a;
+          f *= 2.1; a *= .48;
+        }
+        return v;
+      }
       void main(){
         float az = atan(vPos.x, -vPos.z);
         float h = heightAt(az, 6), y = vPos.y;
         if (y > h) discard;
-        float rr = length(vPos.xz), dA = 5. / rr;
-        // light: near the ridgeline it follows the ridge's slope (with the light on the left, faces that rise to the
-        // right look toward it; uSide turns that round when it's on the right, and flattens it at noon); further down
-        // it follows the folds of the mountainside
-        float slope = (heightAt(az + dA, 3) - heightAt(az - dA, 3)) / 10.;
-        float ridgeLit = .5 + slope * 1.4 * uSide;
-        // spurs run down the faces: noise stretched tall, lit on the side toward the sun
-        vec2 q = vec2(az * rr * .07, y * .022);
-        float fold = fbm(q + vec2(.2, 0.)) - fbm(q - vec2(.2, 0.));
-        float faceLit = .5 + fold * 2.6 * uSide + (fbm(q * 3.1) - .5) * .2;
-        float lit = clamp(mix(faceLit, ridgeLit, .7 * exp(-(h - y) / (uAmp * .2))), 0., 1.);
+        float rr = length(vPos.xz), below = h - y;
+        // the frame on the cylinder: in toward the room, along the range, up
+        vec3 inward = -normalize(vec3(vPos.x, 0., vPos.z)), up = vec3(0., 1., 0.), along = normalize(cross(up, inward));
+        // the face's shape, in metres along the range and up it; the features scale with the range
+        vec2 q = vec2(az * rr, y - uBase) * (1.9 / uAmp) * vec2(1., .45);
+        float e = .05, f0 = face(q), fx = (face(q + vec2(e, 0.)) - f0) / e, fy = (face(q + vec2(0., e)) - f0) / e;
+        // the slope leans back from us, steeper under the ridgeline, and tilts with the ridge where it rises or falls
+        float dA = 5. / rr, slope = (heightAt(az + dA, 3) - heightAt(az - dA, 3)) / 10.;
+        float near = exp(-below / (uAmp * .22));
+        vec3 n = normalize(inward * 1.1 + up * (.85 - .35 * near) - along * (slope * near * 2. + fx * .55) - up * fy * .35);
+        // lit by the sun (or the moon), with light from the sky all round; the hour's colour comes with uTint
+        float lit = clamp(dot(n, uLight) * .85 + .32 + (f0 - .45) * .25, 0., 1.);
         vec3 c = mix(uShade, uLit, lit);
+        // rock in bands and patches
+        c *= .9 + .2 * fbm(vec2(az * rr * .05, y * .3));
+        // forest up the foot of the range, ragged at its edge and climbing the gullies
+        float tl = uTreeline + (fbm(vec2(az * rr * .03, 1.7)) - .5) * 10. - (f0 - .5) * 6.;
+        float wood = smoothstep(tl + 1.2, tl - 1.2, y);
+        c = mix(c, uWood * (.55 + .6 * lit), wood);
         float trees = smoothstep(.5, .8, fbm(vec2(az * rr * .4, y * .45)));
         c *= 1. - uForest * trees * .3;
-        // snow on the upper slopes: the snowline wanders along the range and reaches down the gullies
+        // snow on the upper slopes, lying where the ground is gentle enough to hold it, deep in the gullies
         float line = uSnow + (fbm(vec2(az * rr * .02, 3.)) - .5) * 12.;
-        float gully = fbm(vec2(az * rr * .1, y * .05));
-        float snow = smoothstep(line - 1.5, line + 1.5, y + (gully - .5) * 12.) * smoothstep(.0, .35, lit + .2);
-        // a peak that only just clears the snowline gets a dusting, not a white rim
+        float snow = smoothstep(line - 1.5, line + 1.5, y + (.5 - f0) * 10.) * smoothstep(.12, .45, n.y + .25 - f0 * .2);
         snow *= smoothstep(1., 7., h - line);
-        // on the wooded hills the trees stand dark out of the snow
         snow *= 1. - uForest * smoothstep(.45, .75, trees) * .75;
+        snow *= 1. - wood * .7;
         c = mix(c, mix(uSnowShade, uSnowLit, lit), snow);
         // the light of the hour: warm at sunrise and sunset, dark blue at night
         c *= uTint;
@@ -197,35 +216,81 @@ function Ridge({ d, season }: { d: RidgeDef; season: Season }) {
 /** the lake's colour in each season: a touch colder in winter */
 const LAKE_SEASON: Record<Season, [number, number, number]> = { spring: [1, 1, 1], summer: [0.97, 1, 1.02], autumn: [1, 1, 1], winter: [0.9, 0.96, 1.06] };
 
+/** the two ridges the lake mirrors, as their shaders draw them (the snowy range, the wooded hills in front of it) */
+const MIRROR = /* glsl */ `
+  float ridgeOf(float x, float seed, float jag, int octaves){
+    float h = 0., a = .55, f = 1.;
+    for (int i = 0; i < 6; i++){
+      if (i >= octaves) break;
+      float n = noise1(x * f + seed + float(i) * 13.7);
+      float r = 1. - abs(n * 2. - 1.);
+      h += mix(n, r * r, jag) * a;
+      f *= 2.03; a *= .46;
+    }
+    return h;
+  }
+  float rangeH(float az){ return ${(LAKE_Y - 1).toFixed(1)} + ${RIDGES[0].amp.toFixed(1)} * ridgeOf(az * ${RIDGES[0].freq.toFixed(2)}, ${RIDGES[0].seed.toFixed(1)}, ${RIDGES[0].jag.toFixed(2)}, 5); }
+  float hillsH(float az){ return ${(LAKE_Y - 1).toFixed(1)} + ${RIDGES[1].amp.toFixed(1)} * ridgeOf(az * ${RIDGES[1].freq.toFixed(2)}, ${RIDGES[1].seed.toFixed(1)}, ${RIDGES[1].jag.toFixed(2)}, 4); }
+`;
+
 function Lake({ season }: { season: Season }) {
   const mat = useMemo(() => new THREE.ShaderMaterial({
     uniforms: {
       uTime: TIME, uLit: { value: SKY.light }, uNear: { value: SKY.near }, uFar: { value: SKY.far }, uShore: { value: SKY.shore },
       uGlint: { value: SKY.glint }, uGlintK: U.glintK, uDay: U.day, uSeason: { value: new THREE.Color(1, 1, 1) },
+      uZenith: { value: SKY.zenith }, uMid: { value: SKY.mid }, uHorizon: { value: SKY.horizon }, uHazeC: { value: SKY.haze }, uTint: { value: SKY.tint },
+      uRange: col(RIDGES[0].lit), uHills: col(RIDGES[1].shade), uWood: col("#33463a"), uSnowLine: { value: RIDGES[0].snow ?? 999 },
     },
     vertexShader: VERT_WORLD,
-    fragmentShader: NOISE + /* glsl */ `
-      uniform float uTime, uGlintK, uDay; uniform vec3 uLit, uNear, uFar, uShore, uGlint, uSeason;
+    fragmentShader: NOISE + MIRROR + /* glsl */ `
+      uniform float uTime, uGlintK, uDay, uSnowLine;
+      uniform vec3 uLit, uNear, uFar, uShore, uGlint, uSeason, uZenith, uMid, uHorizon, uHazeC, uTint, uRange, uHills, uWood;
       varying vec3 vPos;
       void main(){
         float r = length(vPos.xz);
-        vec3 c = mix(uNear, uFar, smoothstep(95., 200., r)) * uSeason;
-        // the far shore's hills mirrored in the water, a darker band under them
-        c = mix(c, uShore, smoothstep(168., 196., r) * .5);
-        // long, slow ripples
-        float rip = noise2(vec2(vPos.x * .045, vPos.z * .55 + uTime * .12));
-        c *= .95 + rip * .1;
-        // the sun (or at night the moon) glitters on the water, most where it would reflect
         vec3 v = normalize(vPos - cameraPosition);
-        float g = pow(max(dot(reflect(v, vec3(0., 1., 0.)), uLit), 0.), 10.);
+        // the surface: two sets of slow ripples crossing, finer the further off
+        vec2 w = vPos.xz;
+        float k = mix(1., .35, smoothstep(40., 180., r));
+        vec2 g = vec2(noise2(w * vec2(.09, .45) + vec2(0., uTime * .22)) - .5, noise2(w * vec2(.4, .1) + vec2(uTime * .17, 3.)) - .5);
+        g += vec2(noise2(w * vec2(.35, 1.6) + uTime * .5) - .5, noise2(w * vec2(1.4, .3) - uTime * .4) - .5) * .5;
+        vec3 n = normalize(vec3(g.x * .09 * k, 1., g.y * .09 * k));
+        // what it mirrors: the sky, or the hills and the mountains where the reflected ray runs under their skyline
+        vec3 rd = reflect(v, n);
+        float az = atan(rd.x, -rd.z), te = rd.y / max(length(rd.xz), 1e-3);
+        vec3 refl = mix(uHorizon, uMid, smoothstep(0., .2, rd.y));
+        refl = mix(refl, uZenith, smoothstep(.2, .8, rd.y));
+        float toRange = max(${RIDGES[0].r.toFixed(1)} - r, 12.), toHills = max(${RIDGES[1].r.toFixed(1)} - r, 8.);
+        float hy = ${LAKE_Y.toFixed(1)} + te * toRange;
+        if (hy < rangeH(az)) {
+          vec3 m = uRange * .75;
+          m = mix(m, uWood, smoothstep(${(LAKE_Y + 13).toFixed(1)}, ${(LAKE_Y + 9).toFixed(1)}, hy) * .8);
+          m = mix(m, vec3(.86, .9, .95), smoothstep(uSnowLine - 3., uSnowLine + 3., hy) * .8);
+          refl = mix(m * uTint, uHazeC, .3);
+        }
+        if (${LAKE_Y.toFixed(1)} + te * toHills < hillsH(az)) refl = mix(uHills * uTint * .8, uHazeC, .2);
+        // the water itself: darker close in, where you look down into it; mirror-like as the angle gets low
+        vec3 body = mix(uNear, uFar, smoothstep(95., 200., r)) * uSeason * .8;
+        float fres = .03 + .97 * pow(1. - max(-v.y, 0.), 5.);
+        vec3 c = mix(body, refl, clamp(fres * 1.25, 0., .9));
+        // the far shore's hills cast a darker band under them
+        c = mix(c, uShore, smoothstep(175., 196., r) * .35);
+        // the sun (or at night the moon) glitters on the water, most where it would reflect
+        float gl = pow(max(dot(reflect(v, vec3(0., 1., 0.)), uLit), 0.), 10.);
         vec2 cell = floor(vPos.xz * vec2(.45, 2.));
-        float tw = step(.993 - g * .04, hash12(cell + floor(uTime * 2. + hash12(cell) * 9.)));
-        c += uGlint * tw * (.35 * uDay + g * 2.2) * uGlintK;
+        float tw = step(.993 - gl * .04, hash12(cell + floor(uTime * 2. + hash12(cell) * 9.)));
+        c += uGlint * tw * (.35 * uDay + gl * 2.2) * uGlintK;
         gl_FragColor = vec4(c, 1.);
         #include <colorspace_fragment>
       }`,
   }), []);
-  useEffect(() => { mat.uniforms.uSeason.value.setRGB(...LAKE_SEASON[season]); }, [mat, season]);
+  useEffect(() => {
+    mat.uniforms.uSeason.value.setRGB(...LAKE_SEASON[season]);
+    const range = RIDGE_SEASON[season][0], hills = RIDGE_SEASON[season][1];
+    mat.uniforms.uRange.value.set(range.lit ?? RIDGES[0].lit);
+    mat.uniforms.uHills.value.set(hills.shade ?? RIDGES[1].shade);
+    mat.uniforms.uSnowLine.value = range.snow ?? RIDGES[0].snow ?? 999;
+  }, [mat, season]);
   return (
     <mesh position={[0, LAKE_Y, 0]} rotation-x={-Math.PI / 2} material={mat}>
       <circleGeometry args={[210, 96]} />
@@ -264,8 +329,8 @@ function Ground({ season }: { season: Season }) {
 }
 
 // ---------------------------------------------------------------- the town on the shore
-/** the town's windows after dark: each comes on in the evening and goes off when its household goes to bed (a few
- * after midnight), and some come on again before dawn for the early risers */
+/** the far village's windows after dark: each comes on in the evening and goes off when its household goes to bed (a
+ * few after midnight), and some come on again before dawn for the early risers */
 const WINDOW_VERT = /* glsl */ `
   uniform float uHours, uRise, uSet, uScale;
   attribute float aBed, aWake, aSize, aSeed;
@@ -290,45 +355,230 @@ const WINDOW_FRAG = /* glsl */ `
     if (a < .01) discard;
     gl_FragColor = vec4(vColor * 2.4 * a, 1.);
   }`;
-/** the size of a metre at a metre away, in pixels: for points sized in the world */
+
+/** how high a house's ridge stands over its eaves, for each unit of its walls' height */
+const RIDGE_K = 0.62;
+const V2 = (x: number, y: number) => new THREE.Vector2(x, y);
+/** a house's body, one unit wide, long and tall to the eaves: its walls, and the gable ends up into the roof */
+function houseBody() {
+  const g = new THREE.ExtrudeGeometry(new THREE.Shape([V2(-0.5, 0), V2(0.5, 0), V2(0.5, 1), V2(0, 1 + RIDGE_K), V2(-0.5, 1)]), { depth: 1, bevelEnabled: false });
+  return g.translate(0, 0, -0.5);
+}
+/** its roof: two slopes with some thickness, running out past the walls at the eaves and the gables */
+function houseRoof() {
+  const o = 0.08, t = 0.07, fall = o * 2 * RIDGE_K;
+  const g = new THREE.ExtrudeGeometry(new THREE.Shape([V2(-0.5 - o, 1 - fall), V2(0, 1 + RIDGE_K), V2(0.5 + o, 1 - fall), V2(0.5 + o, 1 - fall + t), V2(0, 1 + RIDGE_K + t * 1.15), V2(-0.5 - o, 1 - fall + t)]), { depth: 1.12, bevelEnabled: false });
+  return g.translate(0, 0, -0.56);
+}
+/** walls with windows: two floors of them along the long sides and on the gable ends, a door low on one side; dark
+ * glass by day, and after dark lit one by one in the evening and put out again at each household's bedtime */
+function wallMaterial() {
+  const m = new THREE.MeshLambertMaterial({ color: "#ffffff" });
+  m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, { uHours: U.hours, uRise: U.rise, uSet: U.set });
+    s.vertexShader = s.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vLoc, vSize, vObjN;\nvarying float vSeed;")
+      .replace("#include <begin_vertex>", /* glsl */ `#include <begin_vertex>
+        vLoc = position; vObjN = normal;
+        vSize = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+        vSeed = fract(sin(dot(instanceMatrix[3].xz, vec2(12.9898, 78.233))) * 43758.5453);`);
+    s.fragmentShader = s.fragmentShader
+      .replace("#include <common>", /* glsl */ `#include <common>
+        uniform float uHours, uRise, uSet;
+        varying vec3 vLoc, vSize, vObjN;
+        varying float vSeed;
+        float wh(float n){ return fract(sin(n * 91.345 + vSeed * 47.13) * 43758.5453); }
+        float winLit = 0.;`)
+      .replace("#include <color_fragment>", /* glsl */ `#include <color_fragment>
+        bool side = abs(vObjN.x) > .5, gable = abs(vObjN.z) > .5;
+        if (side || gable) {
+          float span = side ? vSize.z : vSize.x, u = (side ? vLoc.z + .5 : vLoc.x + .5) * span, v = vLoc.y * vSize.y;
+          float cols = max(1., floor(span / 2.4)), cw = span / cols;
+          float ci = floor(u / cw), cx = u - (ci + .5) * cw;
+          float fl = floor(v / 2.6), fy = v - fl * 2.6 - 1.45;
+          float wall = vSize.y;
+          bool inWall = v < wall - .35 && fl < 2.5;
+          // a door at the foot of one long side
+          bool door = side && vObjN.x > 0. && fl < .5 && abs(u - span * (.3 + .4 * vSeed)) < .55 && v < 2.1;
+          float win = (inWall && abs(cx) < .55 && abs(fy) < .7) ? 1. : 0.;
+          if (door) win = 0.;
+          // glass, framed; night lights by the hour, each window on its own clock
+          float frame = (abs(cx) > .47 || abs(fy) > .62) ? 1. : 0.;
+          float id = ci + fl * 13. + (side ? (vObjN.x > 0. ? 0. : 50.) : (vObjN.z > 0. ? 100. : 150.));
+          float h = uHours, hh = h < 12. ? h + 24. : h, on = uSet + .1 + wh(id) * .8, bed = 20.6 + wh(id + 7.) * 5.5;
+          float lit = smoothstep(on, on + .08, hh) * (1. - smoothstep(bed, bed + .08, hh)) * step(.3, wh(id + 3.));
+          lit = max(lit, step(.82, wh(id + 11.)) * smoothstep(4.8, 4.9, h) * (1. - smoothstep(uRise + .3, uRise + .5, h)));
+          if (win > .5) {
+            diffuseColor.rgb = frame > .5 ? vec3(.92, .9, .86) : mix(vec3(.16, .2, .25), vec3(.35, .42, .5), smoothstep(-.6, .6, fy));
+            winLit = (1. - frame) * lit;
+          }
+          if (door) diffuseColor.rgb = vec3(.32, .22, .16);
+        }`)
+      .replace("#include <opaque_fragment>", /* glsl */ `
+        outgoingLight = mix(outgoingLight, vec3(1., .78, .45) * 3.2, winLit);
+        #include <opaque_fragment>`);
+  };
+  m.customProgramCacheKey = () => "house-walls";
+  return m;
+}
+/** roofs laid in rows of tiles or slates */
+function roofMaterial() {
+  const m = new THREE.MeshLambertMaterial({ color: "#ffffff" });
+  m.onBeforeCompile = (s) => {
+    s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vLoc;\nvarying float vW;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvLoc = position; vW = length(instanceMatrix[0].xyz);");
+    s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vLoc;\nvarying float vW;")
+      .replace("#include <color_fragment>", /* glsl */ `#include <color_fragment>
+        float row = abs(vLoc.x) * vW / .34;
+        diffuseColor.rgb *= .84 + .16 * smoothstep(.1, .3, fract(row)) + .06 * (fract(sin(floor(row) * 12.9) * 43758.) - .5);`);
+  };
+  m.customProgramCacheKey = () => "house-roofs";
+  return m;
+}
+
+type House = { x: number; z: number; w: number; d: number; h: number; yaw: number; wall: THREE.Color; roof: THREE.Color; chimney: boolean };
 
 function Town({ season }: { season: Season }) {
-  const { meshes, roofs, roofMesh } = useMemo(() => {
+  const { meshes, roofs, roofMesh, chimneyMesh, chimneyRoofs } = useMemo(() => {
     const r = rng(77);
-    const walls = ["#f4f2ed", "#ebe6dc", "#f6efe2", "#e3e6e9", "#efe3d0"].map((h) => new THREE.Color(h));
-    const roofs = ["#4b5058", "#5d4a42", "#3e4652", "#8a4b3a", "#62676e"].map((h) => new THREE.Color(h));
-    const spots: { x: number; z: number; w: number; d: number; h: number; yaw: number; wall: THREE.Color; roof: THREE.Color }[] = [];
-    for (let k = 0; k < 4000 && spots.length < 460; k++) {
-      const a = -0.85 + r() * 1.95, rad = 48 + r() * 50;
+    const walls = ["#f2efe8", "#ebe3d3", "#efe4c9", "#dfe3e6", "#e9d6b4", "#d9b98f", "#c8d1d6", "#a3432f", "#f4eee2"].map((h) => new THREE.Color(h));
+    const roofCols = ["#3f444c", "#53463f", "#363c45", "#5a5f66", "#4a4f57", "#6b4a3c", "#8a4a36", "#7a3f30"].map((h) => new THREE.Color(h));
+    const spots: House[] = [];
+    for (let k = 0; k < 6000 && spots.length < 170; k++) {
+      const a = -0.85 + r() * 1.95, rad = 50 + r() * 50;
       // the old town by the shore, right of centre, and a few streets up the hill on the left
       const dens = Math.exp(-((a - 0.25) ** 2) / 0.09) + 0.55 * Math.exp(-((a + 0.5) ** 2) / 0.04) + 0.1;
       if (r() > dens * 0.8) continue;
       const x = Math.sin(a) * rad, z = -Math.cos(a) * rad;
-      if (spots.some((s) => (s.x - x) ** 2 + (s.z - z) ** 2 < 9)) continue;
-      const big = r() < 0.1;
+      if (spots.some((s) => (s.x - x) ** 2 + (s.z - z) ** 2 < 30)) continue;
+      // the church's square, by the water
+      if ((x - CHURCH.x) ** 2 + (z - CHURCH.z) ** 2 < 140) continue;
+      const big = r() < 0.12;
+      // ridges mostly along the slope's contour, a few turned to face the lake gable-on
+      const yaw = Math.PI / 2 - a + (r() < 0.25 ? Math.PI / 2 : 0) + (r() - 0.5) * 0.3;
+      const h0 = big ? 4.6 + r() * 1.6 : 2.9 + r() * 1.4;
+      // in front of the window, lower toward the shore, so their ridges stay about level with the lake beyond
+      const sight = Math.abs(a) < 0.6 ? Math.max(2.4, ((1.42 - rad * Math.tan(0.125) - groundY(x, z)) * 1.25) / (1 + RIDGE_K)) : 99;
       spots.push({
-        x, z, yaw: a + (r() - 0.5) * 0.5,
-        w: big ? 3.4 + r() * 1.6 : 1.5 + r() * 1.3, d: big ? 3 + r() * 1.4 : 1.4 + r() * 1.1, h: big ? 2.6 + r() * 1.8 : 1.1 + r() * 1,
-        wall: walls[Math.floor(r() * walls.length)], roof: roofs[Math.floor(r() * roofs.length)],
+        x, z, yaw,
+        w: big ? 5.4 + r() * 1.6 : 3.6 + r() * 1.4, d: big ? 7 + r() * 3 : 4.2 + r() * 2.2, h: Math.min(h0, sight),
+        wall: walls[Math.floor(r() * walls.length)], roof: roofCols[Math.floor(r() * roofCols.length)], chimney: r() < 0.55,
       });
     }
-    const mat = new THREE.MeshLambertMaterial({ color: "#ffffff" });
-    const box = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), mat, spots.length);
-    // a window or two in the wall that faces up the hill, toward the house
-    const lw = rng(78), pos: number[] = [], bed: number[] = [], wake: number[] = [], size: number[] = [], seed: number[] = [], color: number[] = [];
+    const body = new THREE.InstancedMesh(houseBody(), wallMaterial(), spots.length);
+    const roof = new THREE.InstancedMesh(houseRoof(), roofMaterial(), spots.length);
+    const chimneys = spots.filter((s) => s.chimney);
+    const chim = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), new THREE.MeshLambertMaterial({ color: "#ffffff" }), chimneys.length);
+    const o = new THREE.Object3D(), q = new THREE.Object3D();
+    spots.forEach((s, i) => {
+      o.position.set(s.x, groundY(s.x, s.z) - 0.35, s.z);
+      o.rotation.set(0, s.yaw, 0);
+      o.scale.set(s.w, s.h, s.d);
+      o.updateMatrix();
+      body.setMatrixAt(i, o.matrix);
+      body.setColorAt(i, s.wall);
+      roof.setMatrixAt(i, o.matrix);
+      roof.setColorAt(i, s.roof);
+    });
+    chimneys.forEach((s, i) => {
+      // up through one slope, toward an end
+      q.position.set(s.x, 0, s.z);
+      q.rotation.set(0, s.yaw, 0);
+      q.updateMatrix();
+      const side = (i % 2 ? 1 : -1) * 0.22, along = (i % 3 ? 0.28 : -0.3);
+      const local = new THREE.Vector3(side * s.w, groundY(s.x, s.z) - 0.35 + s.h * (1 + RIDGE_K * (1 - Math.abs(side) * 2)) - 0.4, along * s.d);
+      const p = local.clone().applyEuler(new THREE.Euler(0, s.yaw, 0)).add(new THREE.Vector3(s.x, 0, s.z));
+      o.position.copy(p);
+      o.rotation.set(0, s.yaw, 0);
+      o.scale.set(0.55, 1.5, 0.7);
+      o.updateMatrix();
+      chim.setMatrixAt(i, o.matrix);
+      chim.setColorAt(i, new THREE.Color("#8e7f72"));
+    });
+    body.castShadow = roof.castShadow = false;
+    return { meshes: [body, roof, chim], roofs: spots.map((s) => s.roof), roofMesh: roof, chimneyMesh: chim, chimneyRoofs: chimneys.length };
+  }, []);
+  // snow on the roofs in winter
+  useEffect(() => {
+    const snow = new THREE.Color("#eef2f6"), c = new THREE.Color();
+    roofs.forEach((r, i) => roofMesh.setColorAt(i, season === "winter" ? c.copy(r).lerp(snow, 0.85) : r));
+    if (roofMesh.instanceColor) roofMesh.instanceColor.needsUpdate = true;
+    for (let i = 0; i < chimneyRoofs; i++) chimneyMesh.setColorAt(i, c.set(season === "winter" ? "#b8b3ad" : "#8e7f72"));
+    if (chimneyMesh.instanceColor) chimneyMesh.instanceColor.needsUpdate = true;
+  }, [roofs, roofMesh, chimneyMesh, chimneyRoofs, season]);
+  return (
+    <>
+      {meshes.map((m, i) => <primitive key={i} object={m} />)}
+      <Church season={season} />
+      <FarShore season={season} />
+    </>
+  );
+}
+
+/** the church on the shore: a long white nave, a square tower at its end, and a tall slate spire */
+const CHURCH = { a: 0.33, r: 93, get x() { return Math.sin(this.a) * this.r; }, get z() { return -Math.cos(this.a) * this.r; } };
+function Church({ season }: { season: Season }) {
+  const g = useMemo(() => ({ body: houseBody(), roof: houseRoof() }), []);
+  const m = useMemo(() => ({
+    wall: new THREE.MeshLambertMaterial({ color: "#f4f1ea" }),
+    roof: new THREE.MeshLambertMaterial({ color: "#3d434b" }),
+    clock: new THREE.MeshBasicMaterial({ color: "#2b2b2b" }),
+  }), []);
+  useEffect(() => { m.roof.color.set(season === "winter" ? "#e3e8ee" : "#3d434b"); }, [m, season]);
+  const y = groundY(CHURCH.x, CHURCH.z) - 0.4, yaw = Math.PI / 2 - CHURCH.a + Math.PI / 2;
+  return (
+    <group position={[CHURCH.x, y, CHURCH.z]} rotation-y={yaw}>
+      <mesh geometry={g.body} scale={[7, 7.5, 16]} material={m.wall} />
+      <mesh geometry={g.roof} scale={[7, 7.5, 16]} material={m.roof} />
+      {/* the tower, at the lake end, and its spire */}
+      <mesh position={[0, 8.5, 9]} material={m.wall}><boxGeometry args={[4.2, 17, 4.2]} /></mesh>
+      <mesh position={[0, 17.4, 9]} material={m.roof}><boxGeometry args={[4.6, 0.8, 4.6]} /></mesh>
+      <mesh position={[0, 23.6, 9]} rotation-y={Math.PI / 4} material={m.roof}><coneGeometry args={[3.1, 11.5, 4]} /></mesh>
+      <mesh position={[0, 14.2, 11.12]} material={m.clock}><circleGeometry args={[0.9, 24]} /></mesh>
+    </group>
+  );
+}
+
+/** the far shore: a strip of land at the foot of the wooded hills across the lake, and a village along it, its
+ * windows lit after dark */
+function FarShore({ season }: { season: Season }) {
+  const { strip, houses, roofsMesh, windows, roofs } = useMemo(() => {
+    const r = rng(311);
+    const strip = new THREE.Mesh(new THREE.RingGeometry(181, 194, 160, 1, -2.2, 2.8).rotateX(-Math.PI / 2).translate(0, LAKE_Y + 0.35, 0), new THREE.MeshLambertMaterial({ color: "#6d7d55" }));
+    const spots: { x: number; z: number; w: number; h: number; d: number; yaw: number }[] = [];
+    for (let k = 0; k < 900 && spots.length < 55; k++) {
+      const a = -0.75 + r() * 1.6, rad = 184 + r() * 7;
+      if (r() > 0.35 + 0.65 * Math.exp(-((a - 0.15) ** 2) / 0.05) + 0.4 * Math.exp(-((a + 0.45) ** 2) / 0.01)) continue;
+      const x = Math.sin(a) * rad, z = -Math.cos(a) * rad;
+      if (spots.some((s) => (s.x - x) ** 2 + (s.z - z) ** 2 < 9)) continue;
+      spots.push({ x, z, w: 1.6 + r() * 1, h: 1.1 + r() * 0.8, d: 2 + r() * 1.3, yaw: Math.PI / 2 - a + (r() - 0.5) * 0.4 });
+    }
+    const walls = ["#f1ece2", "#e8dcc4", "#dfe4e8", "#efe6d4", "#b5513d"].map((h) => new THREE.Color(h));
+    const roofCols = ["#45474d", "#7a4535", "#5b5650"].map((h) => new THREE.Color(h));
+    const houses = new THREE.InstancedMesh(houseBody(), new THREE.MeshLambertMaterial({ color: "#ffffff" }), spots.length);
+    const roofsMesh = new THREE.InstancedMesh(houseRoof(), new THREE.MeshLambertMaterial({ color: "#ffffff" }), spots.length);
+    const roofs: THREE.Color[] = [];
+    const o = new THREE.Object3D(), pos: number[] = [], bed: number[] = [], wake: number[] = [], size: number[] = [], seed: number[] = [], color: number[] = [];
     const warm = ["#ffc777", "#ffd796", "#ffb866", "#ffe2b0", "#cfe0ff"].map((h) => new THREE.Color(h));
-    spots.forEach((s) => {
-      if (lw() < 0.22) return;
-      const dist = Math.hypot(s.x, s.z), dx = -s.x / dist, dz = -s.z / dist, y = groundY(s.x, s.z) - 0.25;
-      const n = s.w > 3 ? 3 : lw() < 0.45 ? 2 : 1;
+    spots.forEach((s, i) => {
+      o.position.set(s.x, LAKE_Y + 0.3, s.z);
+      o.rotation.set(0, s.yaw, 0);
+      o.scale.set(s.w, s.h, s.d);
+      o.updateMatrix();
+      houses.setMatrixAt(i, o.matrix);
+      roofsMesh.setMatrixAt(i, o.matrix);
+      houses.setColorAt(i, walls[Math.floor(r() * walls.length)]);
+      roofs.push(roofCols[Math.floor(r() * roofCols.length)]);
+      // its windows toward the lake, lit after dark
+      const n = 1 + Math.floor(r() * 3), out = new THREE.Vector3(-s.x, 0, -s.z).normalize(), across = new THREE.Vector3(out.z, 0, -out.x);
       for (let k = 0; k < n; k++) {
-        const across = (n === 1 ? 0 : (k / (n - 1) - 0.5) * 0.6) * s.w + (lw() - 0.5) * 0.2;
-        pos.push(s.x + dx * (Math.max(s.w, s.d) * 0.55 + 0.05) - dz * across, y + s.h * (0.35 + lw() * 0.25), s.z + dz * (Math.max(s.w, s.d) * 0.55 + 0.05) + dx * across);
-        bed.push(20.6 + lw() * 5.2);
-        wake.push(lw() < 0.3 ? 4.7 + lw() * 1.4 : 99);
-        size.push(0.34 + lw() * 0.2);
-        seed.push(lw());
-        const c = warm[Math.floor(lw() * warm.length)];
+        const p = new THREE.Vector3(s.x, LAKE_Y + 0.3 + s.h * (0.35 + r() * 0.35), s.z).addScaledVector(out, s.w * 0.55).addScaledVector(across, (r() - 0.5) * s.d * 0.7);
+        pos.push(p.x, p.y, p.z);
+        bed.push(20.6 + r() * 5.2);
+        wake.push(r() < 0.3 ? 4.7 + r() * 1.4 : 99);
+        size.push(0.4 + r() * 0.25);
+        seed.push(r());
+        const c = warm[Math.floor(r() * warm.length)];
         color.push(c.r, c.g, c.b);
       }
     });
@@ -344,31 +594,23 @@ function Town({ season }: { season: Season }) {
       vertexShader: WINDOW_VERT, fragmentShader: WINDOW_FRAG,
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     }));
-    const roof = new THREE.InstancedMesh(new THREE.ConeGeometry(0.75, 1, 4, 1).rotateY(Math.PI / 4).translate(0, 0.5, 0), mat, spots.length);
-    const o = new THREE.Object3D();
-    spots.forEach((s, i) => {
-      const y = groundY(s.x, s.z) - 0.25;
-      o.position.set(s.x, y, s.z);
-      o.rotation.set(0, s.yaw, 0);
-      o.scale.set(s.w, s.h, s.d);
-      o.updateMatrix();
-      box.setMatrixAt(i, o.matrix);
-      box.setColorAt(i, s.wall);
-      o.position.y = y + s.h;
-      o.scale.set(s.w * 1.08, Math.min(s.w, s.d) * 0.45, s.d * 1.08);
-      o.updateMatrix();
-      roof.setMatrixAt(i, o.matrix);
-      roof.setColorAt(i, s.roof);
-    });
-    return { meshes: [box, roof, windows], roofs: spots.map((s) => s.roof), roofMesh: roof };
+    windows.frustumCulled = false;
+    return { strip, houses, roofsMesh, windows, roofs };
   }, []);
-  // snow on the roofs in winter
   useEffect(() => {
     const snow = new THREE.Color("#eef2f6"), c = new THREE.Color();
-    roofs.forEach((r, i) => roofMesh.setColorAt(i, season === "winter" ? c.copy(r).lerp(snow, 0.85) : r));
-    if (roofMesh.instanceColor) roofMesh.instanceColor.needsUpdate = true;
-  }, [roofs, roofMesh, season]);
-  return <>{meshes.map((m, i) => <primitive key={i} object={m} />)}</>;
+    roofs.forEach((r, i) => roofsMesh.setColorAt(i, season === "winter" ? c.copy(r).lerp(snow, 0.85) : r));
+    if (roofsMesh.instanceColor) roofsMesh.instanceColor.needsUpdate = true;
+    (strip.material as THREE.MeshLambertMaterial).color.set(season === "winter" ? "#e9eef3" : season === "autumn" ? "#7d7a4c" : "#6d7d55");
+  }, [roofs, roofsMesh, strip, season]);
+  return (
+    <>
+      <primitive object={strip} />
+      <primitive object={houses} />
+      <primitive object={roofsMesh} />
+      <primitive object={windows} />
+    </>
+  );
 }
 
 // ---------------------------------------------------------------- the air outside: snow, falling leaves, blossom, fireflies
@@ -472,6 +714,7 @@ export default function Outside() {
       <Town season={season} />
       <Trees season={season} />
       <Weather season={season} />
+      <Life season={season} />
     </group>
   );
 }
