@@ -25,6 +25,9 @@ export const INTRO: Frame = { pos: V(1.1, 1.85, 2.95), tgt: V(0, 1.2, -2.1) };
 // home: the middle of the room at eye height, with the orbit target LOOK in front of the eye
 const HOME = V(0, 1.42, 0.55);
 const LOOK = 0.15;
+/** how much of the way to where a drag points the view moves each sixtieth of a second: enough to stay with the
+ * pointer, a little soft at the end of a drag */
+const DAMPING = 0.12;
 const FORWARD = V(0, -0.09, -1).normalize();
 // turns between walls pass near here
 const EYE = V(0, 1.5, 0.4);
@@ -154,7 +157,7 @@ export default function CameraRig() {
   // listeners on the canvas would fight this one
   const controls = useMemo(() => {
     const c = new OrbitControls(rig);
-    Object.assign(c, { enableDamping: true, dampingFactor: 0.06, enablePan: false, rotateSpeed: 0.45, zoomSpeed: 0.6 });
+    Object.assign(c, { enableDamping: true, dampingFactor: DAMPING, enablePan: false, rotateSpeed: 0.45, zoomSpeed: 0.6 });
     c.target.copy(INTRO.tgt);
     c.update();
     return c;
@@ -404,6 +407,8 @@ export default function CameraRig() {
       if (atHome) controls.target.sub(rig.position).applyAxisAngle(UP, a).add(rig.position);
       else rig.position.sub(controls.target).applyAxisAngle(UP, a).add(controls.target);
     } else if (!atHome && !atWindow) turn.current = 0;
+    // the same feel at any frame rate
+    controls.dampingFactor = 1 - Math.pow(1 - DAMPING, dt * 60);
     controls.update();
     if (atHome) homeFacing.copy(controls.target).sub(rig.position).normalize();
 

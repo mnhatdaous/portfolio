@@ -1,5 +1,5 @@
 "use client";
-import { useFrame } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
 import { Bloom, EffectComposer, HueSaturation, Noise, SMAA, ToneMapping, Vignette } from "@react-three/postprocessing";
 import { BlendFunction, ToneMappingMode } from "postprocessing";
 import { useLayoutEffect, useMemo, useRef } from "react";
@@ -25,24 +25,83 @@ import { Paintings } from "./Art";
 import { RecordPlayer } from "./RecordPlayer";
 import Room, { GLASS_Z, ROOF, ROOF_Z, ROOM } from "./Room";
 
-/** the room is "ready" once it has drawn a few frames (the canvas fades in, the gate offers ENTER) */
+/** the room is "ready" once it has drawn a few frames and everything in it has been drawn once, behind the scenes, so
+ * that turning to look at something for the first time doesn't stall while its shader compiles, its picture goes up
+ * to the graphics card or the renderer asks the card about it (the canvas fades in, the gate offers ENTER) */
 function Ready() {
   const n = useRef(0);
-  useFrame(() => {
-    if (n.current++ === 4) useRoom.getState().setReady();
+  useFrame(({ gl, scene, camera }) => {
+    if (n.current++ !== 4) return;
+    // into a tiny buffer like the effects' (linear, not yet tone mapped), as the room is drawn
+    const into = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+    const drawAll = () => {
+      const was = gl.getRenderTarget(), culled: THREE.Object3D[] = [];
+      scene.traverse((o) => {
+        if (!o.frustumCulled) return;
+        o.frustumCulled = false;
+        culled.push(o);
+      });
+      gl.setRenderTarget(into);
+      gl.render(scene, camera);
+      gl.setRenderTarget(was);
+      culled.forEach((o) => (o.frustumCulled = true));
+      into.dispose();
+      useRoom.getState().setReady();
+    };
+    const was = gl.getRenderTarget();
+    gl.setRenderTarget(into);
+    const compiled = gl.compileAsync(scene, camera);
+    gl.setRenderTarget(was);
+    compiled.then(drawAll, drawAll);
   });
   return null;
 }
 
-// the windows as soft lights, each shining into the room from its glass: the big window, the glass roof sloping up
-// over it (shining down and in), and the side windows
+/** the resolution follows the frame rate: while frames come slowly (fewer than about 45 a second) the room is drawn
+ * at a lower resolution, a step at a time. If a step down doesn't speed the frames up, something else is holding them
+ * back (a battery saver's frame cap, say): the step is undone and the resolution left alone. */
+const DPR_MIN = 0.65, DPR_STEP = 0.25;
+function AdaptiveResolution() {
+  const setDpr = useThree((s) => s.setDpr);
+  const st = useRef({ avg: 16, wait: 4, dpr: 0, before: 0, done: false });
+  useFrame(({ viewport }, delta) => {
+    const s = st.current;
+    if (s.done) return;
+    if (!s.dpr) s.dpr = viewport.dpr;
+    // a long gap is the tab coming back from the background, not a slow frame
+    if (delta > 0.25) {
+      s.wait = Math.max(s.wait, 1);
+      return;
+    }
+    s.avg += (Math.min(delta * 1000, 50) - s.avg) * 0.05;
+    if ((s.wait -= delta) > 0) return;
+    if (s.before) {
+      if (s.avg > s.before * 0.9) {
+        setDpr((s.dpr += DPR_STEP));
+        s.done = true;
+        return;
+      }
+      s.before = 0;
+    }
+    if (s.avg > 22 && s.dpr > DPR_MIN + 0.01) {
+      s.before = s.avg;
+      setDpr((s.dpr = Math.max(DPR_MIN, s.dpr - DPR_STEP)));
+      s.wait = 2;
+    }
+  });
+  return null;
+}
+
+// the windows as soft lights, each shining into the room from its glass: the big window, and the glass roof sloping
+// up over it (shining down and in). The side windows' light comes in with the sky's: a soft light like these costs
+// every pixel of the room each frame, and two more cost a fifth of the frame.
 const SLOPE = new THREE.Vector3(0, (ROOF.eave + ROOM.h) / 2 - 0.06, (GLASS_Z + ROOF_Z) / 2 + 0.05);
 const WINDOW_LIGHTS: { pos: [number, number, number]; look: THREE.Vector3; w: number; h: number; k: number }[] = [
-  { pos: [0, (0.8 + ROOF.eave) / 2, -2.26], look: new THREE.Vector3(0, 1.2, 0), w: 6.2, h: ROOF.eave - 0.8, k: 1.2 },
-  { pos: SLOPE.toArray(), look: SLOPE.clone().add(new THREE.Vector3(0, -Math.cos(ROOF.pitch), Math.sin(ROOF.pitch))), w: 6.2, h: 1.7, k: 1.1 },
-  { pos: [-3.16, 1.95, -0.97], look: new THREE.Vector3(0, 1.4, -0.97), w: 2.6, h: 2.3, k: 0.9 },
-  { pos: [3.16, 1.95, -0.97], look: new THREE.Vector3(0, 1.4, -0.97), w: 2.6, h: 2.3, k: 0.9 },
+  { pos: [0, (0.8 + ROOF.eave) / 2, -2.26], look: new THREE.Vector3(0, 1.2, 0), w: 6.2, h: ROOF.eave - 0.8, k: 1.35 },
+  { pos: SLOPE.toArray(), look: SLOPE.clone().add(new THREE.Vector3(0, -Math.cos(ROOF.pitch), Math.sin(ROOF.pitch))), w: 6.2, h: 1.7, k: 1.25 },
 ];
+/** the sky's light, a little stronger for the side windows' */
+const SKY_K = 1.25;
 
 /** the light of the hour (lib/sky.ts): the sun or the moon through the glass, the sky's light from all of it, and at
  * night the lamps. They come on at sunset and go off in the morning; in between, they're the visitor's to switch. */
@@ -62,7 +121,7 @@ function Daylight() {
     if (sky.current) {
       sky.current.color.copy(SKY.hemiSky);
       sky.current.groundColor.copy(SKY.hemiGround);
-      sky.current.intensity = SKY.hemiK;
+      sky.current.intensity = SKY.hemiK * SKY_K;
     }
     rects.current.forEach((l, i) => {
       if (!l) return;
@@ -142,8 +201,9 @@ export default function Scene() {
 
       <CameraRig />
       <Ready />
+      <AdaptiveResolution />
 
-      <EffectComposer multisampling={4}>
+      <EffectComposer multisampling={0}>
         <Bloom mipmapBlur luminanceThreshold={1} luminanceSmoothing={0.08} intensity={0.45} radius={0.7} />
         <ToneMapping mode={ToneMappingMode.NEUTRAL} />
         <HueSaturation saturation={0.04} />
